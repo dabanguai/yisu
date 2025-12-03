@@ -8,11 +8,13 @@ const config = {
   },
   publish: null,
   npmRebuild: false,
-  files: [
-    'dist/main/**/*',
-    'dist/preload/**/*',
-    'dist/render/**/*',
+  files: ['dist/**/*', '!dist/electron/**/*'],
+  extraResources: [
+    {
+      from: '.env.production',
+      to: '.env.production',
+    },
   ],
-}
+};
 
-module.exports = config
+module.exports = config;

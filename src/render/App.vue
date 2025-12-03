@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import HelloWorld from './components/HelloWorld.vue'
+import CommonLayout from '@render/layouts/CommonLayout.vue';
 </script>
 
 <template>
-  <img alt="Vue logo" src="./assets/logo.png" class="logo">
-  <HelloWorld title="Vite + Electron & Esbuild" />
+  <CommonLayout title="common-layout" />
 </template>
 
 <style>
@@ -16,6 +15,7 @@ import HelloWorld from './components/HelloWorld.vue'
   color: #2c3e50;
   margin-top: 60px;
 }
+
 .logo {
   width: 400px;
   border-radius: 1rem;
