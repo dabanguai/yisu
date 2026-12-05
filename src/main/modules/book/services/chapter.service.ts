@@ -4,7 +4,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { BOOK_CONSTANT } from '../constants/book.constant';
-import { ChapterEntity } from '../entities/book.entity';
+import { BookEntity, ChapterEntity } from '../entities/book.entity';
 import { BookParserService } from './bookParser.service';
 
 @Injectable()
@@ -12,6 +12,8 @@ export class ChapterService {
   constructor(
     @InjectRepository(ChapterEntity)
     private readonly chapterRepository: Repository<ChapterEntity>,
+    @InjectRepository(BookEntity)
+    private readonly bookRepository: Repository<BookEntity>,
     private readonly bookParserService: BookParserService,
   ) {}
 
@@ -53,18 +55,19 @@ export class ChapterService {
 
   /**
    * 按需加载章节内容
+   * @param bookId 书籍ID
    * @param chapterId 章节ID
-   * @param bookPath 书籍文件路径
    */
-  async loadChapterContent(chapterId: string, bookPath: string): Promise<string> {
+  async loadChapterContent(bookId: number, chapterId: string): Promise<string> {
     const chapter = await this.chapterRepository.findOne({
-      where: { chapterId },
+      where: { bookId, chapterId },
     });
-
-    await this.chapterRepository.find();
     if (!chapter) {
       throw new Error('章节不存在');
     }
+    const book = await this.bookRepository.findOneBy({ id: bookId, isDel: 0 });
+    if (!book) throw new Error('书籍不存在');
+    const bookPath = book.localPath;
 
     // 如果内容已缓存，直接返回
     if (chapter.hasContent && chapter.contentPath && fs.existsSync(chapter.contentPath)) {
@@ -131,7 +134,7 @@ export class ChapterService {
         fs.mkdirSync(cacheDir, { recursive: true });
       }
 
-      const contentPath = path.join(cacheDir, `${chapter.chapterId}.txt`);
+      const contentPath = path.join(cacheDir, `${chapter.id}.txt`);
       fs.writeFileSync(contentPath, content, 'utf-8');
 
       // 更新章节信息

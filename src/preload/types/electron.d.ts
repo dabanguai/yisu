@@ -1,11 +1,23 @@
 import type { BookDisplayVo, BookVo } from '../../api/Vo/book';
-import type { CategoryNode } from '../../interface/Book';
+import type {
+  BookPlacement,
+  CategoryNode,
+  DeleteBook,
+  SaveCatalogItem,
+  ShelfItem,
+} from '../../interface/Book';
+import type { KindleAPI } from '../../interface/Kindle';
+import type { LibraryAPI } from '../../interface/Library';
+import type { ReaderAPI } from '../../interface/Reader';
 import type { ChapterEntity } from '../../main/modules/book/entities/book.entity';
 
 /**
  * 预加载脚本的TypeScript类型定义
  */
 interface ElectronAPI {
+  kindle: KindleAPI;
+  reader: ReaderAPI;
+  library: LibraryAPI;
   main: {
     /**
      * 向主进程发送消息
@@ -22,6 +34,13 @@ interface ElectronAPI {
   };
 
   book: {
+    listShelves: () => Promise<ShelfItem[]>;
+    saveShelf: (input: SaveCatalogItem) => Promise<ShelfItem>;
+    deleteShelf: (id: number) => Promise<void>;
+    saveCategory: (input: SaveCatalogItem) => Promise<void>;
+    deleteCategory: (id: number) => Promise<void>;
+    placeBook: (input: BookPlacement) => Promise<void>;
+    deleteBook: (input: DeleteBook) => Promise<void>;
     /**
      * 获取所有书籍信息
      * @returns Promise<Book[]> 书籍信息列表
@@ -62,7 +81,7 @@ interface ElectronAPI {
     /**
      * 加载章节内容
      */
-    loadChapterContent: (chapterId: string, bookPath: string) => Promise<string>;
+    loadChapterContent: (bookId: number, chapterId: string) => Promise<string>;
   };
 }
 

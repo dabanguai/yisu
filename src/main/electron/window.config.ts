@@ -10,11 +10,10 @@ import { app, BrowserWindow } from 'electron';
  * @returns 配置好的BrowserWindow实例
  */
 export function createMainWindow() {
-  const isDev = !app.isPackaged;
-
   const win = new BrowserWindow({
     width: 1024,
     height: 768,
+    show: false,
     autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
@@ -27,17 +26,23 @@ export function createMainWindow() {
     win.destroy();
   });
 
+  return win;
+}
+
+/** 业务模块及 IPC 就绪后加载界面，避免首屏请求早于接口注册。 */
+export async function loadMainWindow(win: BrowserWindow) {
+  const isDev = !app.isPackaged;
+
   // 根据环境确定加载的URL
   const URL = isDev
     ? 'http://localhost:5173'
     : `file://${join(app.getAppPath(), 'dist/render/index.html')}`;
 
-  win.loadURL(URL);
+  await win.loadURL(URL);
+  win.show();
 
   // 开发环境下，打开DevTools
   if (isDev) {
     win.webContents.openDevTools();
   }
-
-  return win;
 }

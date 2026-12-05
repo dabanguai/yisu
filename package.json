@@ -5,7 +5,7 @@
   "description": "Vite + Electron with Doubleshot, so fast! ⚡",
   "main": "dist/main/index.js",
   "scripts": {
-    "dev": "concurrently -k \"vite\" \"wait-on http://localhost:5173 && electron .\"",
+    "dev": "vite",
     "debug": "rimraf \"dist/main\" \"dist/preload\" \"dist/render\" && vite -- --dsb-debug",
     "build": "rimraf dist && vite build",
     "build:preload": "tsc src/preload/**/*.ts --outDir dist/preload",
@@ -29,6 +29,7 @@
     "jszip": "^3.10.1",
     "mongoose": "^8.19.1",
     "mysql": "^2.18.1",
+    "nodemailer": "^10.6.1",
     "pg": "^8.14.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
@@ -71,7 +72,7 @@
     "pre-commit": "npx lint-staged"
   },
   "lint-staged": {
-    "*.{js,ts,tsx,vue,md,json,yml}": [
+    "*.{js,ts,tsx,vue,json,yml}": [
       "eslint --fix"
     ]
   }

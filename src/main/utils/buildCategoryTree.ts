@@ -16,7 +16,7 @@ export function buildCategoryTree(categories: any[]): CategoryNode[] {
   const tree: CategoryNode[] = [];
   categories.forEach((cat) => {
     const node = categoryMap.get(cat.id);
-    if (cat.parentId === 0) {
+    if (!cat.parentId) {
       // 顶级分类
       tree.push(node);
     } else {

@@ -5,6 +5,7 @@ export default lightwing({
   ignores: [
     'dist',
     'node_modules',
+    'public/vendor/foliate-js/**',
     '*.svelte',
     '*.snap',
     '*.d.ts',

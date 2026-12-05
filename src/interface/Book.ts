@@ -25,3 +25,25 @@ export interface CategoryNode {
   label: string;
   children?: CategoryNode[];
 }
+
+export interface ShelfItem {
+  id: number;
+  name: string;
+}
+
+export interface SaveCatalogItem {
+  id?: number;
+  name: string;
+  parentId?: number;
+}
+
+export interface BookPlacement {
+  bookId: number;
+  shelfId: number;
+  category: string;
+}
+
+export interface DeleteBook {
+  bookId: number;
+  deleteNotes: boolean;
+}

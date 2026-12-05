@@ -1,3 +1,4 @@
+import type { ReaderLocator } from '../../../../interface/Reader';
 import { Column, Entity, ForeignKey, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
 
 @Entity({ name: 'book' })
@@ -136,6 +137,9 @@ class BookMarkEntity {
 
 @Entity({ name: 'reading_progress' })
 class ProgressEntity {
+  @Column({ type: 'simple-json', nullable: true })
+  locator: ReaderLocator | null;
+
   @PrimaryGeneratedColumn()
   id: number;
 
@@ -199,7 +203,8 @@ class CategoryEntity {
 
   @Column({
     name: 'name',
-    type: 'int',
+    type: 'varchar',
+    length: 100,
   })
   name: string;
 
@@ -221,6 +226,18 @@ class CategoryEntity {
     type: 'tinyint',
     default: 0,
   })
+  isDel: number;
+}
+
+@Entity({ name: 'bookshelf' })
+class ShelfEntity {
+  @PrimaryGeneratedColumn()
+  id: number;
+
+  @Column({ type: 'varchar', length: 100 })
+  name: string;
+
+  @Column({ name: 'is_del', type: 'tinyint', default: 0 })
   isDel: number;
 }
 
@@ -318,4 +335,4 @@ class ChapterEntity {
   book: BookEntity;
 }
 
-export { BookEntity, BookMarkEntity, CategoryEntity, ChapterEntity, ProgressEntity };
+export { BookEntity, BookMarkEntity, CategoryEntity, ChapterEntity, ProgressEntity, ShelfEntity };

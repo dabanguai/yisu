@@ -1,0 +1,140 @@
+:root {
+  --app-base: #f6f4ed;
+  --app-text: #293b31;
+  --app-muted: #536357;
+  --app-subtle: #657568;
+  --app-disabled: #8a968d;
+  --app-border: #d5ddcf;
+  --app-control-border: #798d7e;
+  --app-surface: rgba(255, 254, 249, 0.95);
+  --app-solid: #fffef9;
+  --app-soft: #edf2e9;
+  --app-input: #fffef9;
+  --app-sidebar: rgba(249, 248, 243, 0.93);
+  --app-wallpaper-shade: linear-gradient(180deg, rgba(250, 249, 245, 0.3), rgba(250, 249, 245, 0.08));
+  --app-accent: #356650;
+  --app-accent-hover: #2b5843;
+  --app-accent-active: #234b38;
+  --app-on-accent: #fff;
+  --app-tint: rgba(79, 119, 94, 0.12);
+  --app-hover: rgba(79, 119, 94, 0.08);
+  --app-danger: #b33e46;
+  --app-success: #426d3b;
+  --app-cover: #e4ebdf;
+  --app-cover-text: #395843;
+  --reader-rgb: 255, 254, 249;
+  --reader-text: #293b31;
+  --reader-chrome: rgba(255, 254, 249, 0.78);
+  --selection-surface: #383a3b;
+  --selection-text: #f5f5f5;
+}
+
+:root[data-theme='neon'] {
+  --app-base: #0b1220;
+  --app-text: #eef4ff;
+  --app-muted: #bbcadc;
+  --app-subtle: #a5b8d0;
+  --app-disabled: #778ba4;
+  --app-border: #3b506b;
+  --app-control-border: #60758f;
+  --app-surface: rgba(15, 26, 44, 0.95);
+  --app-solid: #122138;
+  --app-soft: #1a2b43;
+  --app-input: #101c30;
+  --app-sidebar: rgba(9, 18, 34, 0.92);
+  --app-wallpaper-shade: linear-gradient(180deg, rgba(5, 11, 24, 0.64), rgba(5, 11, 24, 0.4));
+  --app-accent: #94e5f2;
+  --app-accent-hover: #b9f1f9;
+  --app-accent-active: #71cddd;
+  --app-on-accent: #0d2030;
+  --app-tint: rgba(96, 210, 237, 0.16);
+  --app-hover: rgba(149, 221, 255, 0.1);
+  --app-danger: #ffb1b5;
+  --app-success: #afdca1;
+  --app-cover: #263b58;
+  --app-cover-text: #e3f0ff;
+  --reader-rgb: 12, 22, 38;
+  --reader-text: #e1e9f5;
+  --reader-chrome: rgba(12, 22, 38, 0.85);
+  --selection-surface: #183049;
+  --selection-text: #eef4ff;
+}
+
+:root[data-theme='pixel'] {
+  --app-base: #fff3e9;
+  --app-text: #483b42;
+  --app-muted: #695663;
+  --app-subtle: #7a6572;
+  --app-disabled: #9e8692;
+  --app-border: #ddcbd2;
+  --app-control-border: #ac8196;
+  --app-surface: rgba(255, 248, 245, 0.95);
+  --app-solid: #fff8f5;
+  --app-soft: #f7e7eb;
+  --app-input: #fffaf7;
+  --app-sidebar: rgba(255, 247, 241, 0.93);
+  --app-wallpaper-shade: linear-gradient(180deg, rgba(255, 246, 241, 0.4), rgba(255, 246, 241, 0.12));
+  --app-accent: #87455f;
+  --app-accent-hover: #71344d;
+  --app-accent-active: #61283f;
+  --app-tint: rgba(135, 69, 95, 0.12);
+  --app-hover: rgba(135, 69, 95, 0.07);
+  --app-danger: #ad3549;
+  --app-success: #49683b;
+  --app-cover: #f2dce3;
+  --app-cover-text: #75435a;
+  --reader-rgb: 255, 248, 243;
+  --reader-text: #443540;
+  --reader-chrome: rgba(255, 248, 243, 0.82);
+}
+
+:root[data-theme] {
+  --el-color-primary: var(--app-accent);
+  --el-color-primary-light-3: color-mix(in srgb, var(--app-accent) 75%, var(--app-solid));
+  --el-color-primary-light-5: color-mix(in srgb, var(--app-accent) 55%, var(--app-solid));
+  --el-color-primary-light-7: color-mix(in srgb, var(--app-accent) 35%, var(--app-solid));
+  --el-color-primary-light-8: color-mix(in srgb, var(--app-accent) 22%, var(--app-solid));
+  --el-color-primary-light-9: color-mix(in srgb, var(--app-accent) 12%, var(--app-solid));
+  --el-color-primary-dark-2: var(--app-accent-active);
+  --el-color-danger: var(--app-danger);
+  --el-color-error: var(--app-danger);
+  --el-color-success: var(--app-success);
+  --el-color-success-light-8: color-mix(in srgb, var(--app-success) 22%, var(--app-solid));
+  --el-color-success-light-9: color-mix(in srgb, var(--app-success) 12%, var(--app-solid));
+  --el-color-info: var(--app-muted);
+  --el-bg-color: var(--app-solid);
+  --el-bg-color-overlay: var(--app-solid);
+  --el-bg-color-page: var(--app-base);
+  --el-text-color-primary: var(--app-text);
+  --el-text-color-regular: var(--app-text);
+  --el-text-color-secondary: var(--app-muted);
+  --el-text-color-placeholder: var(--app-subtle);
+  --el-text-color-disabled: var(--app-disabled);
+  --el-border-color: var(--app-control-border);
+  --el-border-color-dark: var(--app-control-border);
+  --el-border-color-darker: var(--app-control-border);
+  --el-border-color-light: var(--app-border);
+  --el-border-color-lighter: var(--app-border);
+  --el-border-color-extra-light: var(--app-border);
+  --el-fill-color: var(--app-soft);
+  --el-fill-color-light: var(--app-soft);
+  --el-fill-color-lighter: var(--app-solid);
+  --el-fill-color-extra-light: var(--app-solid);
+  --el-fill-color-blank: var(--app-input);
+  --el-disabled-bg-color: var(--app-soft);
+  --el-disabled-text-color: var(--app-disabled);
+}
+
+body { background: var(--app-base); }
+a { color: var(--app-accent); }
+html[data-theme] .el-button--primary {
+  --el-button-text-color: var(--app-on-accent);
+  --el-button-hover-text-color: var(--app-on-accent);
+  --el-button-active-text-color: var(--app-on-accent);
+  --el-button-hover-bg-color: var(--app-accent-hover);
+  --el-button-hover-border-color: var(--app-accent-hover);
+}
+.el-button.is-text:not(.is-disabled, .el-button--danger) {
+  --el-button-text-color: var(--app-accent);
+  --el-button-hover-text-color: var(--app-accent-hover);
+}

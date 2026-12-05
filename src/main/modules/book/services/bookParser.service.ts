@@ -59,14 +59,15 @@ export class BookParserService {
       const metadata = packageDoc.package.metadata[0];
       const manifest = packageDoc.package.manifest[0].item;
       const spine = packageDoc.package.spine[0].itemref;
+      const xmlText = (value: any): string => (typeof value === 'string' ? value : value?._ || '');
 
       // 提取元数据
       const bookInfo: BookInfo = {
-        title: metadata['dc:title']?.[0] || path.basename(filePath, '.epub'),
-        author: metadata['dc:creator']?.[0] || 'Unknown',
-        language: metadata['dc:language']?.[0] || 'en',
-        publisher: metadata['dc:publisher']?.[0] || '',
-        description: metadata['dc:description']?.[0] || '',
+        title: xmlText(metadata['dc:title']?.[0]) || path.basename(filePath, '.epub'),
+        author: xmlText(metadata['dc:creator']?.[0]) || 'Unknown',
+        language: xmlText(metadata['dc:language']?.[0]) || 'en',
+        publisher: xmlText(metadata['dc:publisher']?.[0]),
+        description: xmlText(metadata['dc:description']?.[0]),
         chapters: [],
       };
 
@@ -75,23 +76,40 @@ export class BookParserService {
       const tocItem = manifest.find((item) => item.$?.id === tocId);
 
       if (tocItem) {
-        const tocPath = path.join(path.dirname(rootFilePath), tocItem.$?.href);
+        const tocPath = path.posix.join(
+          path.posix.dirname(rootFilePath),
+          decodeURIComponent(tocItem.$?.href),
+        );
         const tocContent = await zip.file(tocPath)?.async('string');
 
         if (tocContent) {
           const tocDoc = await this.parseXml(tocContent);
           bookInfo.chapters = this.extractChaptersFromToc(tocDoc);
+          for (const chapter of bookInfo.chapters) {
+            if (chapter.content.startsWith('Content from ')) {
+              chapter.content = `Content from ${path.posix.join(path.posix.dirname(tocPath), chapter.content.slice(13))}`;
+            }
+          }
         }
       }
 
       // 如果没有目录，则使用spine中的项目作为章节
       if (bookInfo.chapters.length === 0) {
-        bookInfo.chapters = spine.map((item, index) => ({
-          id: `chapter-${index}`,
-          title: `Chapter ${index + 1}`,
-          order: index,
-          content: '', // 内容将在需要时加载
-        }));
+        bookInfo.chapters = spine
+          .map((item, index) => {
+            const document = manifest.find((entry) => entry.$?.id === item.$?.idref);
+            const href = document?.$?.href;
+            return {
+              id: `chapter-${index}`,
+              title: `Chapter ${index + 1}`,
+
+              order: index,
+              content: href
+                ? `Content from ${path.posix.join(path.posix.dirname(rootFilePath), decodeURIComponent(href))}`
+                : '',
+            };
+          })
+          .filter((chapter) => chapter.content);
       }
 
       return bookInfo;
@@ -294,7 +312,8 @@ export class BookParserService {
 
       // 从contentSrc中提取实际的文件路径
       const fullPath = contentSrc.replace('Content from ', '').trim();
-      const [filePath, fragment] = fullPath.split('#');
+      const [encodedFilePath, fragment] = fullPath.split('#');
+      const filePath = decodeURIComponent(encodedFilePath);
       this.logger.log('fullPath', fullPath);
       this.logger.log('fragment', fragment);
 
@@ -312,10 +331,10 @@ export class BookParserService {
 
         const container = await this.parseXml(containerXml);
         const rootFilePath = container.container.rootfiles[0].rootfile[0].$['full-path'];
-        const rootDir = path.dirname(rootFilePath);
+        const rootDir = path.posix.dirname(rootFilePath);
 
         // 尝试相对于根目录的路径
-        const relativePath = path.join(rootDir, filePath);
+        const relativePath = path.posix.join(rootDir, filePath);
         chapterFile = zip.file(relativePath);
       }
 

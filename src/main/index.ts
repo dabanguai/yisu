@@ -7,7 +7,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { ElectronIpcTransport } from '@doubleshot/nest-electron';
 import { NestFactory } from '@nestjs/core';
-import { app, protocol } from 'electron';
+import { app, BrowserWindow, dialog, protocol } from 'electron';
+import { loadMainWindow } from './electron/window.config';
 import { AppModule } from './modules/app/app.module';
 
 // 在应用启动时设置环境变量路径
@@ -102,12 +103,21 @@ async function bootstrap() {
     await electronAppInit();
 
     const nestApp = await NestFactory.createMicroservice<MicroserviceOptions>(AppModule, {
+      abortOnError: false,
       strategy: new ElectronIpcTransport('IpcTransport'),
     });
 
     await nestApp.listen();
+    await loadMainWindow(BrowserWindow.getAllWindows()[0]);
   } catch (error) {
     console.log('Error during bootstrap:', error);
+    const message =
+      error instanceof AggregateError
+        ? error.errors.map((cause: Error) => cause.message).join('\n')
+        : error instanceof Error
+          ? error.message
+          : String(error);
+    dialog.showErrorBox('Yisu 启动失败', message);
     app.quit();
   }
 }

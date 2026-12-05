@@ -5,19 +5,19 @@ import { Module } from '@nestjs/common';
  * 配置并注册所有服务和控制器
  */
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { MongooseModule } from '@nestjs/mongoose';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import config from '../../../configs';
 import { createMainWindow } from '../../electron/window.config';
 import { TimeService } from '../../shared/time.service';
 import { BookModule } from '../book/book.module';
+import { LibraryModule } from '../library/library.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
-      envFilePath: ['.env.development', '.env.production', '.env'],
+      envFilePath: ['.env.local', '.env.development', '.env.production', '.env'],
       isGlobal: true, // 👈 全局模块，其他模块可以直接使用
       load: [...config],
     }),
@@ -44,17 +44,12 @@ import { AppService } from './app.service';
           database: dbConfig.database || 'yi_su',
           retryAttempts: 3,
           retryDelay: 3000,
-          // 即使连接失败也不阻止应用启动
           keepConnectionAlive: true,
         };
       },
     }),
-    MongooseModule.forRoot('mongodb://localhost/yi_su', {
-      // 即使 MongoDB 连接失败也要继续启动应用
-      retryAttempts: 3,
-      retryDelay: 3000,
-    }),
     BookModule,
+    LibraryModule,
   ],
   controllers: [AppController],
   providers: [AppService, TimeService],

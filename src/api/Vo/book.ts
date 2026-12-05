@@ -16,7 +16,10 @@ export class BookVo {
 export class BookDisplayVo {
   id: string;
   title: string;
+  authorName: string;
   coverImg: string;
+  shelfId: number;
+  category: string;
 }
 
 export class BookCategoryVo {

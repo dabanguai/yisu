@@ -21,8 +21,17 @@ export class ChapterController {
    * 加载章节内容
    */
   @IpcHandle(IPC_CHANNELS.chapter.LOAD_CHAPTER_CONTENT)
-  public async loadChapterContent([chapterId, bookPath]: [string, string]) {
-    console.log('loadChapterContent', chapterId, bookPath);
-    return this.chapterService.loadChapterContent(chapterId, bookPath);
+  public async loadChapterContent(input: { bookId: number; chapterId: string }) {
+    if (
+      !input ||
+      !Number.isSafeInteger(input.bookId) ||
+      input.bookId < 1 ||
+      typeof input.chapterId !== 'string' ||
+      !input.chapterId ||
+      input.chapterId.length > 100
+    ) {
+      throw new Error('书籍或章节编号无效');
+    }
+    return this.chapterService.loadChapterContent(input.bookId, input.chapterId);
   }
 }

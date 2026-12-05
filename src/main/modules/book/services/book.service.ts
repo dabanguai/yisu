@@ -1,4 +1,4 @@
-import type { CategoryNode } from '../../../../interface/Book';
+import type { CategoryNode, DeleteBook } from '../../../../interface/Book';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Injectable, Logger } from '@nestjs/common';
@@ -7,10 +7,13 @@ import { plainToInstance } from 'class-transformer';
 import { Repository } from 'typeorm';
 import { BookDisplayVo, BookVo } from '../../../../api/Vo/book';
 import { buildCategoryTree } from '../../../utils/buildCategoryTree';
-import { NORMAL_USE } from '../constant/common';
+import { InspirationEntity } from '../../library/entities/inspiration.entity';
+import { DELETED_USE, NORMAL_USE } from '../constant/common';
 import { AddBookDto } from '../dto/addBookDto';
 import { BookEntity, CategoryEntity, ProgressEntity } from '../entities/book.entity';
+import { ReaderMarksEntity } from '../entities/reader-marks.entity';
 import { BookParserService } from './bookParser.service';
+import { CatalogService } from './catalog.service';
 import { ChapterService } from './chapter.service';
 
 @Injectable()
@@ -24,6 +27,7 @@ export class BookService {
     private readonly progressRepository: Repository<ProgressEntity>,
     private readonly bookParserService: BookParserService,
     private chapterService: ChapterService,
+    private readonly catalog: CatalogService,
   ) {}
 
   private readonly logger = new Logger(BookService.name);
@@ -61,17 +65,21 @@ export class BookService {
     const fileHash = bookDto.fileHash;
 
     // 3. 检查书籍是否已存在
-    const existingBookHashId = await this.bookRepository.findOne({
-      select: ['bookHashId'], // 使用实体属性名
+    const existingBook = await this.bookRepository.findOne({
       where: { bookHashId: fileHash },
     });
-    if (existingBookHashId) {
+    if (existingBook) {
+      // 同一文件重新导入时沿用书籍和章节编号，接回保留的摘录与划词记录。
+      if (existingBook.isDel === DELETED_USE) {
+        existingBook.isDel = NORMAL_USE;
+        existingBook.localPath = bookDto.filePath || existingBook.localPath;
+        await this.bookRepository.save(existingBook);
+      }
       this.logger.debug('书籍已存在，跳过添加');
-      const existingBook = await this.bookRepository.findOne({
-        where: { bookHashId: fileHash },
-      });
       return plainToInstance(BookDisplayVo, existingBook);
     }
+
+    await this.catalog.validatePlacement(bookDto.shelfId || 0, bookDto.category || '');
 
     // 在添加书籍时获取章节信息，避免在 openFileDialog 时就进行大文本IO
     let chapters = [];
@@ -140,6 +148,12 @@ export class BookService {
     });
 
     const bookPath = bookPaths.filePaths[0];
+    if (bookPaths.canceled || !bookPath) return null;
+    return this.prepareBookFile(bookPath);
+  }
+
+  /** 文件选择与资源下载共用元数据解析和哈希计算。 */
+  async prepareBookFile(bookPath: string): Promise<BookVo> {
     // 1. 验证文件存在且可读
     if (!fs.existsSync(bookPath)) {
       throw new Error(`文件不存在: ${bookPath}`);
@@ -183,5 +197,22 @@ export class BookService {
       id: bookId,
     });
     return book.localPath;
+  }
+
+  async deleteBook(input: DeleteBook): Promise<void> {
+    await this.bookRepository.manager.transaction(async (manager) => {
+      const books = manager.getRepository(BookEntity);
+      const book = await books.findOne({
+        where: { id: input.bookId, isDel: NORMAL_USE },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!book) throw new Error('书籍不存在或已删除');
+      if (input.deleteNotes) {
+        await manager.getRepository(InspirationEntity).delete({ bookId: book.id });
+        await manager.getRepository(ReaderMarksEntity).delete({ bookId: book.id });
+      }
+      // 保留章节与阅读位置供重新导入使用；本地原书文件不随书架记录删除。
+      await books.update(book.id, { isDel: DELETED_USE });
+    });
   }
 }

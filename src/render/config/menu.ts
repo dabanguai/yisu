@@ -17,19 +17,16 @@ export const menu: MenuItem[] = [
     index: '2',
     title: '书架',
     icon: 'Reading', // 添加图标
-    children: [
-      {
-        index: '2-1',
-        title: '书架1',
-        route: '/shelf/1',
-      },
-      {
-        index: '2-2',
-        title: '书架2',
-        route: '/shelf/2',
-      },
-    ],
+    route: '/shelf/all',
   },
+  {
+    index: 'resources',
+    title: '找书',
+    icon: 'Search',
+    route: '/resources',
+  },
+  { index: 'kindle', title: '导入Kindle', icon: 'Message', route: '/kindle' },
+  { index: 'inspirations', title: '灵感小簿', icon: 'EditPen', route: '/inspirations' },
   {
     index: '3',
     title: '设置',

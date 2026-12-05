@@ -1,5 +1,6 @@
 CREATE DATABASE IF NOT EXISTS yi_su;
 use yi_su;
+SELECT DATABASE();
 CREATE TABLE users
 (
     id         INT PRIMARY KEY AUTO_INCREMENT,
@@ -15,14 +16,27 @@ CREATE TABLE users
 CREATE TABLE book
 (
     id         INT PRIMARY KEY AUTO_INCREMENT,
-    name      VARCHAR(255) NOT NULL,
+    book_hash_id VARCHAR(255) NOT NULL DEFAULT '',
+    title      VARCHAR(255) NOT NULL,
     category  VARCHAR(100) NOT NULL,
     shelf_id   INT          NOT NULL,
-    author_id  INT          NOT NULL,
+    author_id  INT DEFAULT NULL,
+    author_name VARCHAR(255) NOT NULL DEFAULT '',
+    cover_img  VARCHAR(255) NOT NULL DEFAULT '',
+    local_path VARCHAR(500) NOT NULL DEFAULT '',
+    content    TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    is_del     TINYINT(1) NOT NULL DEFAULT 0,
     FOREIGN KEY (author_id) REFERENCES users (id)
 ) comment '图书表';
+
+CREATE TABLE bookshelf
+(
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    name VARCHAR(100) NOT NULL,
+    is_del TINYINT(1) NOT NULL DEFAULT 0
+) comment '书架表';
 
 CREATE TABLE category
 (
@@ -31,6 +45,7 @@ CREATE TABLE category
     description TEXT,
     parent_id   INT       DEFAULT NULL,
     created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    is_del      TINYINT(1) NOT NULL DEFAULT 0,
     FOREIGN KEY (parent_id) REFERENCES category (id)
 ) comment '图书分类表';
 
@@ -66,11 +81,12 @@ CREATE TABLE menus
 -- 阅读进度表
 CREATE TABLE `reading_progress`
 (
-    `id`             INT                                   NOT NULL PRIMARY KEY,
+    `id`             INT                                   NOT NULL AUTO_INCREMENT PRIMARY KEY,
     `book_id`        INT                                   NOT NULL,
     `user_id`        CHAR(36)                                   NOT NULL,
     `position_type`  ENUM ('char', 'percentage', 'page', 'cfi') NOT NULL,
     `position_value` DOUBLE                                     NOT NULL,
+    `locator`        TEXT DEFAULT NULL COMMENT '带文件哈希的 EPUB CFI 或 TXT 文本位置',
     `chapter_title`  VARCHAR(255)                                        DEFAULT NULL,
     `progress`       DOUBLE                                     NOT NULL,
     `last_read`      TIMESTAMP                                  NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -83,7 +99,7 @@ CREATE TABLE `reading_progress`
 CREATE TABLE `bookmark`
 (
     `id`          CHAR(36)     NOT NULL PRIMARY KEY,
-    `progress_id` CHAR(36)     NOT NULL,
+    `progress_id` INT          NOT NULL,
     `position`    VARCHAR(100) NOT NULL,
     `chapter`     VARCHAR(255)          DEFAULT NULL,
     `note`        TEXT                  DEFAULT NULL,
@@ -115,3 +131,33 @@ CREATE TABLE `book_chapter`
     KEY `idx_order_num` (`order_num`)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4;
+
+-- 阅读标记按书籍文件版本保存，马克笔与划线独立。
+CREATE TABLE reader_marks
+(
+    book_id   INT NOT NULL PRIMARY KEY,
+    book_hash CHAR(64) NOT NULL COMMENT '书籍文件 SHA-256',
+    marks     LONGTEXT NOT NULL COMMENT '带精确位置、样式及颜色的标记 JSON 数组'
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT '阅读标记';
+
+-- 灵感小簿保留来源快照，不随书籍删除而丢失。
+CREATE TABLE inspiration_entry
+(
+    id            INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    kind          VARCHAR(20) NOT NULL COMMENT 'excerpt 阅读摘录；idea 独立灵感',
+    title         VARCHAR(255) NOT NULL DEFAULT '',
+    content       TEXT NOT NULL,
+    note          TEXT NOT NULL,
+    book_id       INT DEFAULT NULL,
+    chapter_id    INT DEFAULT NULL COMMENT 'book_chapter.id',
+    excerpt_hash  CHAR(64) DEFAULT NULL COMMENT '摘录原文 SHA-256；独立灵感为空',
+    locator       TEXT DEFAULT NULL COMMENT '原文精确位置及文件哈希；旧摘录为空',
+    source_entry_ids TEXT DEFAULT NULL COMMENT 'AI 构思引用的灵感编号 JSON 数组',
+    book_title    VARCHAR(255) NOT NULL DEFAULT '',
+    author        VARCHAR(255) NOT NULL DEFAULT '',
+    chapter_title VARCHAR(255) NOT NULL DEFAULT '',
+    created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_inspiration_excerpt (book_id, chapter_id, excerpt_hash),
+    KEY idx_inspiration_created (created_at, id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT '灵感小簿';

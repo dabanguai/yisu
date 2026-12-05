@@ -1,19 +1,18 @@
 import { join } from 'node:path';
 import vue from '@vitejs/plugin-vue';
+import { ElementPlusResolver } from 'unplugin-vue-components/resolvers';
+import Components from 'unplugin-vue-components/vite';
 import { defineConfig } from 'vite';
 import { VitePluginDoubleshot } from 'vite-plugin-doubleshot';
-import Components from 'unplugin-vue-components/vite';
-import { ElementPlusResolver } from 'unplugin-vue-components/resolvers';
 
 // https://vitejs.dev/config/
 export default defineConfig({
   root: join(__dirname, 'src/render'),
+  publicDir: join(__dirname, 'public'),
   plugins: [
     vue(),
     Components({
-      resolvers: [
-        ElementPlusResolver({ importStyle: 'css', useSource: false }),
-      ],
+      resolvers: [ElementPlusResolver({ importStyle: 'css', useSource: false })],
     }),
     VitePluginDoubleshot({
       type: 'electron',
@@ -29,12 +28,7 @@ export default defineConfig({
           entry: 'src/preload/index.ts',
           outDir: 'dist/preload',
         },
-        // 修改 wait-on 配置
-        waitOn: {
-          resources: ['http://localhost:5173'], // 使用 TCP 检查而不是 HTTP
-          timeout: 60000,
-          headers: { accept: 'text/html' },
-        },
+        waitTimeout: 60000,
       },
     }),
   ],

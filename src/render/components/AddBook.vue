@@ -2,8 +2,14 @@
 import type { FormInstance, FormRules } from 'element-plus';
 import type { BookVo } from '../../api/Vo/book';
 import type { AddBookRuleForm, CategoryNode } from '../../interface/Book';
-import { onMounted, reactive, ref } from 'vue';
-import { addBook, listBookCategory, listBookDisplay, openFileDialog } from '../api/book';
+import { ElMessage } from 'element-plus';
+import { nextTick, reactive, ref } from 'vue';
+import { addBook, listBookCategory, openFileDialog } from '../api/book';
+
+const emit = defineEmits<{ imported: [] }>();
+const submitting = ref(false);
+const shelves = ref<{ id: number; name: string }[]>([]);
+const shelfId = ref(0);
 
 const ruleFormRef = ref<FormInstance>();
 const dialogVisible = ref(false);
@@ -32,38 +38,70 @@ const rules: FormRules<AddBookRuleForm> = {
   name: [{ required: true, message: '请输入书名', trigger: 'blur' }],
 };
 
-function handleBookAdd() {
+async function handleBookAdd() {
+  await getCategories();
   dialogVisible.value = true;
 }
-async function selectFile() {
-  const result: BookVo = await openFileDialog();
-  const authorName = result.author?._ || result.author;
+async function prepareBook(result: BookVo) {
+  Object.assign(ruleForm, {
+    filePath: result.bookPath,
+    name: result.title,
 
-  // 直接赋值即可（reactive 会自动追踪变化）
-  ruleForm.filePath = result.bookPath;
-  ruleForm.name = result.title;
-  ruleForm.authorName = authorName || '';
-  ruleForm.description = result.description || '';
-  ruleForm.coverImg = result.coverPath || '';
+    authorName: result.author || '',
+    description: result.description || '',
+    coverImg: result.coverPath || '',
+
+    category: '',
+  });
   fileHash.value = result.fileHash;
-  console.log(result.bookPath);
+  selectedCategory.value = [];
+  await getCategories();
+  dialogVisible.value = true;
+  await nextTick();
+  ruleFormRef.value?.clearValidate();
+}
+async function selectFile() {
+  try {
+    const result: BookVo = await openFileDialog();
+    if (result) await prepareBook(result);
+  } catch (cause) {
+    ElMessage.error(cause instanceof Error ? cause.message : '无法解析书籍');
+  }
 }
 
 async function submitForm() {
   if (!ruleFormRef.value) return;
-  await ruleFormRef.value.validate((valid, fields) => {
-    if (!valid) {
-      console.log('表单校验失败：', fields);
-    }
-  });
-  await addBook({ ...ruleForm, fileHash: fileHash.value });
-  dialogVisible.value = false;
-  await listBookDisplay();
+  if (!(await ruleFormRef.value.validate().catch(() => false))) return;
+  if (!ruleForm.filePath) {
+    ElMessage.info('请选择内容文件');
+    return;
+  }
+  submitting.value = true;
+  try {
+    await addBook({ ...ruleForm, shelfId: shelfId.value, fileHash: fileHash.value });
+    dialogVisible.value = false;
+    emit('imported');
+    ElMessage.success('书籍导入成功');
+  } catch (cause) {
+    ElMessage.error(cause instanceof Error ? cause.message : '导入失败，请重试');
+  } finally {
+    submitting.value = false;
+  }
 }
 
 function resetForm() {
-  if (!ruleFormRef.value) return;
-  ruleFormRef.value.resetFields();
+  Object.assign(ruleForm, {
+    name: '',
+    authorName: '',
+    coverImg: '',
+    description: '',
+    category: '',
+    filePath: '',
+  });
+  selectedCategory.value = [];
+  shelfId.value = 0;
+  fileHash.value = '';
+  ruleFormRef.value?.clearValidate();
   dialogVisible.value = false;
 }
 
@@ -71,32 +109,44 @@ function resetForm() {
  * 获取所有分类
  */
 async function getCategories() {
-  categoryOptions.value = await listBookCategory();
+  try {
+    [categoryOptions.value, shelves.value] = await Promise.all([
+      listBookCategory(),
+
+      window.electron.book.listShelves(),
+    ]);
+  } catch (cause) {
+    ElMessage.error(cause instanceof Error ? cause.message : '无法加载书架和分类');
+  }
 }
 
-function handleCategoryChange(value: string[]) {
+function handleCategoryChange(value: string[] | null) {
   // 处理分类选择变化
-  ruleForm.category = value.join('/');
-  console.log('选中的分类:', value);
+  ruleForm.category = (value || []).join('/');
 }
 
 defineExpose({
   submitForm,
   handleBookAdd,
-});
-
-onMounted(() => {
-  getCategories();
+  prepareBook,
 });
 </script>
 
 <template>
-  <el-dialog v-model="dialogVisible" title="添加书籍" @close="resetForm">
+  <el-dialog
+    v-model="dialogVisible"
+    title="添加书籍"
+    :close-on-click-modal="!submitting"
+    :close-on-press-escape="!submitting"
+    :show-close="!submitting"
+    @closed="resetForm"
+  >
     <el-form
       ref="ruleFormRef"
       style="max-width: 600px"
       :model="ruleForm"
       :rules="rules"
+      :disabled="submitting"
       label-width="auto"
     >
       <el-form-item label="书名" prop="name" required>
@@ -109,7 +159,8 @@ onMounted(() => {
 
       <el-form-item label="书封" prop="coverImg">
         <div class="uploader">
-          <img :src="ruleForm.coverImg" alt="封面" class="cover-img" />
+          <img v-if="ruleForm.coverImg" :src="ruleForm.coverImg" alt="封面" class="cover-img" />
+          <span v-else>暂无封面</span>
         </div>
       </el-form-item>
 
@@ -117,6 +168,17 @@ onMounted(() => {
         <el-input v-model="ruleForm.description" type="textarea" />
       </el-form-item>
 
+      <el-form-item label="书架">
+        <el-select v-model="shelfId" aria-label="导入书架">
+          <el-option label="未分配" :value="0" />
+          <el-option
+            v-for="shelf in shelves"
+            :key="shelf.id"
+            :label="shelf.name"
+            :value="shelf.id"
+          />
+        </el-select>
+      </el-form-item>
       <el-form-item label="分类" prop="category">
         <div class="category-cascader">
           <el-cascader
@@ -141,8 +203,8 @@ onMounted(() => {
     </el-form>
 
     <template #footer>
-      <el-button @click="resetForm">取消</el-button>
-      <el-button type="primary" @click="submitForm">提交</el-button>
+      <el-button :disabled="submitting" @click="dialogVisible = false">取消</el-button>
+      <el-button type="primary" :loading="submitting" @click="submitForm">提交</el-button>
     </template>
   </el-dialog>
 </template>
@@ -157,7 +219,7 @@ onMounted(() => {
   width: 92px;
   height: 120px;
   object-fit: cover;
-  border: 1px solid #eee;
+  border: 1px solid var(--app-border);
   border-radius: 4px;
   margin-bottom: 8px;
 }
@@ -165,14 +227,14 @@ onMounted(() => {
 .upload-btn {
   display: inline-block;
   padding: 8px 16px;
-  background-color: #409eff;
-  color: #fff;
+  background-color: var(--app-accent);
+  color: var(--app-on-accent);
   border-radius: 4px;
   cursor: pointer;
 }
 
 .upload-btn:hover {
-  background-color: #66b1ff;
+  background-color: var(--app-accent-hover);
 }
 
 .uploaded-file {

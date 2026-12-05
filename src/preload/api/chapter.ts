@@ -6,6 +6,6 @@ export function getBookChapters(bookId: number): Promise<ChapterEntity[]> {
   return ipcRenderer.invoke(IPC_CHANNELS.chapter.GET_BOOK_CHAPTERS, bookId);
 }
 
-export function loadChapterContent(chapterId: string, bookPath: string): Promise<string> {
-  return ipcRenderer.invoke(IPC_CHANNELS.chapter.LOAD_CHAPTER_CONTENT, chapterId, bookPath);
+export function loadChapterContent(bookId: number, chapterId: string): Promise<string> {
+  return ipcRenderer.invoke(IPC_CHANNELS.chapter.LOAD_CHAPTER_CONTENT, { bookId, chapterId });
 }

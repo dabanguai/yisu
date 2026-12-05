@@ -1,0 +1,16 @@
+.library-page { max-width: 1000px; margin: 0 auto; color: var(--app-text); text-align: left; }
+.library-page h1 { font-size: 24px; margin: 0 0 16px; }
+.library-page h2 { font-size: 18px; margin: 12px 0; }
+.toolbar { display: flex; align-items: center; gap: 12px; margin: 20px 0; }
+.toolbar .el-button + .el-button { margin-left: 0; }
+.page-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.page-heading h1 { margin: 0; }
+.entry-card { border: 1px solid var(--app-border); border-radius: 6px; padding: 20px; margin: 16px 0; background: var(--app-surface); }
+.muted { color: var(--app-muted); font-size: 14px; }
+.error-text { color: var(--app-danger); overflow-wrap: anywhere; }
+.pagination { justify-content: center; }
+.actions { flex-wrap: wrap; }
+.book-result-group { border: 1px solid var(--app-border); border-radius: 6px; padding: 16px 20px; margin: 12px 0; background: var(--app-surface); }
+.book-result-group > summary { cursor: pointer; overflow-wrap: anywhere; }
+.book-result-group > summary strong { color: var(--app-text); margin-right: 16px; }
+@media (max-width: 900px) { .toolbar { flex-wrap: wrap; } .toolbar > .el-input { flex-basis: 100%; } }
