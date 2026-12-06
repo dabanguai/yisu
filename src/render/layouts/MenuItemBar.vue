@@ -10,7 +10,7 @@ const props = defineProps<{
 const level = computed(() => props.level ?? 1);
 const menuIcons = { Home: House, Reading, Search, EditPen, Setting, Message };
 const icon = computed(() => menuIcons[props.item.icon as keyof typeof menuIcons]);
-const indentStyle = computed(() => ({ '--menu-indent': `${(level.value - 1) * 20}px` }));
+const indentStyle = computed(() => ({ '--menu-indent': `${(level.value - 1) * 10}px` }));
 </script>
 
 <template>

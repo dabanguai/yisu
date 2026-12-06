@@ -23,10 +23,31 @@ export const menu: MenuItem[] = [
     index: 'resources',
     title: '找书',
     icon: 'Search',
-    route: '/resources',
+    children: [
+      { index: 'resource-search', title: '搜索资源', route: '/resources' },
+      { index: 'book-lists', title: '书单推荐', route: '/book-lists' },
+      { index: 'local-books', title: '本地书籍', route: '/local-books' },
+    ],
   },
-  { index: 'kindle', title: '导入Kindle', icon: 'Message', route: '/kindle' },
-  { index: 'inspirations', title: '灵感小簿', icon: 'EditPen', route: '/inspirations' },
+  {
+    index: 'kindle',
+    title: '导入Kindle',
+
+    icon: 'Message',
+    children: [
+      { index: 'kindle-send', title: '书籍传输', route: '/kindle' },
+      { index: 'kindle-transfers', title: '传输记录', route: '/kindle/transfers' },
+    ],
+  },
+  {
+    index: 'inspirations',
+    title: '灵感小簿',
+    icon: 'EditPen',
+    children: [
+      { index: 'inspiration-entries', title: '摘录与灵感', route: '/inspirations' },
+      { index: 'inspiration-history', title: 'AI灵感生成记录', route: '/inspirations/history' },
+    ],
+  },
   {
     index: '3',
     title: '设置',

@@ -2,6 +2,13 @@ import type { RouteRecordRaw } from 'vue-router';
 import { createRouter, createWebHashHistory } from 'vue-router';
 
 const routes: Array<RouteRecordRaw> = [
+  {
+    path: '/kindle/transfers',
+    name: 'kindle-transfers',
+    component: () => import('../views/KindleTransfers.vue'),
+  },
+  { path: '/book-lists', name: 'book-lists', component: () => import('../views/BookLists.vue') },
+  { path: '/local-books', name: 'local-books', component: () => import('../views/LocalBooks.vue') },
   { path: '/kindle', name: 'kindle', component: () => import('../views/KindleImport.vue') },
   { path: '/setting', name: 'Settings', component: () => import('../views/Settings.vue') },
   { path: '/resources', name: 'resources', component: () => import('../views/Resources.vue') },
@@ -9,6 +16,11 @@ const routes: Array<RouteRecordRaw> = [
     path: '/resources/kindle-email',
     name: 'kindle-email',
     component: () => import('../views/KindleEmail.vue'),
+  },
+  {
+    path: '/inspirations/history',
+    name: 'inspiration-history',
+    component: () => import('../views/InspirationHistory.vue'),
   },
   {
     path: '/inspirations',

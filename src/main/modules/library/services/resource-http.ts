@@ -22,12 +22,20 @@ export async function fetchResource(
   url: string,
   allowedHosts: string[],
   timeout = 30000,
+  headers: Record<string, string> = {},
 ): Promise<Response> {
   const target = resourceUrl(url, allowedHosts);
   return new Promise((resolve, reject) => {
     // net.fetch 的 manual 模式无法返回跳转响应，需在请求的 redirect 事件中处理。
-    const request = net.request({ url: target, redirect: 'manual' });
-    request.setHeader('User-Agent', USER_AGENT);
+    const request = net.request({
+      url: target,
+      redirect: 'manual',
+      // 显式 Referer 需保留完整路径，否则 Chromium 会在发出请求前阻止请求。
+      referrerPolicy: headers.Referer ? 'unsafe-url' : undefined,
+    });
+    for (const [name, value] of Object.entries({ 'User-Agent': USER_AGENT, ...headers })) {
+      request.setHeader(name, value);
+    }
     let redirects = 0;
     let ended = false;
     let body: ReadableStreamDefaultController<Uint8Array> | undefined;
@@ -96,8 +104,12 @@ export async function fetchResource(
   });
 }
 
-export async function resourceJson(url: string, hosts: string[]): Promise<any> {
-  const response = await fetchResource(url, hosts);
+export async function resourceJson(
+  url: string,
+  hosts: string[],
+  headers: Record<string, string> = {},
+): Promise<any> {
+  const response = await fetchResource(url, hosts, 30000, headers);
   const reader = response.body?.getReader();
   if (!reader) throw new Error('资源服务返回空内容');
   const chunks: Uint8Array[] = [];

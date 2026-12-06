@@ -28,8 +28,22 @@ export interface SendKindle {
 }
 
 export interface KindleAPI {
+  history: (page: number) => Promise<KindleTransferPage>;
   status: () => Promise<KindleStatus>;
   send: (input: SendKindle) => Promise<void>;
+}
+
+export interface KindleTransferPage {
+  items: {
+    id: number;
+    sender: string;
+    recipient: string;
+    files: { name: string; size: number }[];
+    status: 'submitted' | 'failed' | 'unconfirmed';
+    error: string;
+    createdAt: string;
+  }[];
+  total: number;
 }
 
 export function isKindleEmail(value: string) {

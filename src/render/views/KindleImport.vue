@@ -1,18 +1,90 @@
 <script setup lang="ts">
 import type { KindleStatus } from '../../interface/Kindle';
+import type { LocalBookPage } from '../../interface/Library';
 import { UploadFilled } from '@element-plus/icons-vue';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { isKindleEmail, KINDLE_EXTENSIONS, kindleFilesError } from '../../interface/Kindle';
+import BookSelectionDialog from '../components/BookSelectionDialog.vue';
 
 const status = ref<KindleStatus>();
 const loading = ref(true);
 const sending = ref(false);
-const email = ref('');
+const email = ref(localStorage.getItem('yisu:kindle-email') || '');
+watch(email, (value) => localStorage.setItem('yisu:kindle-email', value));
 const files = ref<File[]>([]);
 const error = ref('');
 const success = ref('');
 const totalBytes = computed(() => files.value.reduce((sum, file) => sum + file.size, 0));
 const accept = KINDLE_EXTENSIONS.map((extension) => `.${extension}`).join(',');
+
+const localBooks = ref<LocalBookPage>({ directory: '', items: [] });
+const localDirectories = ref<string[]>([]);
+const localDirectory = ref('');
+const selected = ref<string[]>([]);
+const localLoading = ref(false);
+const localError = ref('');
+const chosen = computed(() =>
+  localBooks.value.items.filter((book) => selected.value.includes(book.fileName)),
+);
+const localTotalBytes = computed(() => chosen.value.reduce((sum, book) => sum + book.size, 0));
+const selectionItems = computed(() =>
+  localBooks.value.items.map((book) => ({
+    id: book.fileName,
+    title: book.title,
+    author: book.author,
+  })),
+);
+
+async function loadLocalBooks() {
+  localLoading.value = true;
+  localError.value = '';
+  try {
+    const storage = await window.electron.library.getBookStorage();
+    localDirectories.value = storage.directories;
+    if (!localDirectories.value.includes(localDirectory.value))
+      localDirectory.value = storage.directory;
+    localBooks.value = await window.electron.library.listLocalBooks(localDirectory.value);
+    selected.value = selected.value.filter((name) =>
+      localBooks.value.items.some((book) => book.fileName === name),
+    );
+  } catch (cause) {
+    localError.value = cause instanceof Error ? cause.message : '无法读取本地书籍';
+  } finally {
+    localLoading.value = false;
+  }
+}
+
+async function sendLocalBooks() {
+  error.value = '';
+  success.value = '';
+  if (!isKindleEmail(email.value)) {
+    error.value = '请填写有效的 Kindle 专属邮箱（@kindle.com 或 @free.kindle.com）';
+    return;
+  }
+  error.value = kindleFilesError(
+    chosen.value.map((book) => ({ name: book.fileName, size: book.size })),
+    status.value.maxTotalBytes,
+  );
+  if (error.value) return;
+  sending.value = true;
+  const recipient = email.value;
+  const names = [...selected.value];
+  try {
+    await window.electron.library.sendLocalBooks({
+      email: recipient,
+      fileNames: names,
+      directory: localBooks.value.directory,
+    });
+    success.value = `${names.length} 本书的邮件已提交至 ${recipient}。请联网同步 Kindle，并留意亚马逊的验证或退信邮件。`;
+    selected.value = [];
+  } catch (reason) {
+    error.value = reason.message || '发送未确认，请检查发件邮箱记录';
+  } finally {
+    sending.value = false;
+  }
+}
+
+onMounted(loadLocalBooks);
 
 onMounted(async () => {
   try {
@@ -76,12 +148,12 @@ async function send() {
 <template>
   <article class="library-page kindle-import">
     <header class="page-heading">
-      <h1>导入Kindle</h1>
+      <h1>书籍传输</h1>
       <RouterLink class="guide-link" to="/resources/kindle-email?from=kindle">
         邮箱传输说明 →
       </RouterLink>
     </header>
-    <p class="muted page-intro">选择本地文件，通过邮件发送到 Kindle 书库。</p>
+    <p class="muted page-intro">选择本地书籍或上传文件，通过邮件发送到 Kindle 书库。</p>
 
     <p v-if="loading" class="muted" role="status">正在读取发件邮箱配置…</p>
     <p v-else-if="status && !status.configured" class="configuration-notice" role="alert">
@@ -107,8 +179,58 @@ async function send() {
         在 Kindle 的“设置 → 您的账户”中查看设备专属邮箱。
       </p>
 
+      <section class="local-transfer" aria-labelledby="local-kindle-heading">
+        <div class="upload-heading">
+          <h2 id="local-kindle-heading" class="field-label">发送本地书籍到 Kindle</h2>
+          <el-button :loading="localLoading" :disabled="sending" @click="loadLocalBooks">
+            刷新目录
+          </el-button>
+        </div>
+        <el-select
+          v-model="localDirectory"
+          aria-label="本地书籍保存目录"
+          :disabled="sending || localLoading"
+          @change="
+            selected = [];
+            loadLocalBooks();
+          "
+        >
+          <el-option
+            v-for="directory in localDirectories"
+            :key="directory"
+            :value="directory"
+            :label="directory"
+          />
+        </el-select>
+        <div class="toolbar local-actions">
+          <BookSelectionDialog
+            v-model="selected"
+            :items="selectionItems"
+            :disabled="sending || localLoading"
+          />
+          <span class="muted">
+            已选 {{ selected.length }} 本 · {{ (localTotalBytes / 1_000_000).toFixed(2) }} MB
+          </span>
+          <el-button :disabled="sending || !selected.length" @click="selected = []">
+            取消选择
+          </el-button>
+          <el-button
+            type="primary"
+            :loading="sending"
+            :disabled="loading || !status?.configured || !selected.length || localLoading || !email"
+            @click="sendLocalBooks"
+          >
+            发送所选书籍
+          </el-button>
+        </div>
+        <p v-if="localError" class="error-text" role="alert">{{ localError }}</p>
+        <p v-else-if="!localLoading && !localBooks.items.length" class="muted field-help">
+          保存目录中暂无书籍。
+        </p>
+      </section>
+
       <div class="upload-heading">
-        <span class="field-label">上传文件</span>
+        <h2 class="field-label">上传文件</h2>
         <span v-if="status" class="muted">{{ files.length }} / {{ status.maxFiles }} 个</span>
       </div>
       <div class="file-picker" :class="{ 'is-disabled': loading || sending || !status }">
@@ -228,6 +350,21 @@ async function send() {
   margin: 10px 0 0;
   font-size: 12px;
   line-height: 1.8;
+}
+.local-transfer {
+  margin-top: 30px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--app-border);
+}
+.local-actions {
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.storage-path {
+  overflow-wrap: anywhere;
+}
+.upload-heading h2 {
+  margin: 0;
 }
 .upload-heading {
   display: flex;

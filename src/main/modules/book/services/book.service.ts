@@ -70,7 +70,10 @@ export class BookService {
     });
     if (existingBook) {
       // 同一文件重新导入时沿用书籍和章节编号，接回保留的摘录与划词记录。
-      if (existingBook.isDel === DELETED_USE) {
+      if (
+        existingBook.isDel === DELETED_USE ||
+        (bookDto.filePath && bookDto.filePath !== existingBook.localPath)
+      ) {
         existingBook.isDel = NORMAL_USE;
         existingBook.localPath = bookDto.filePath || existingBook.localPath;
         await this.bookRepository.save(existingBook);
@@ -134,6 +137,35 @@ export class BookService {
       await this.chapterService.saveChapters(savedBook.id, chapters);
     }
     return plainToInstance(BookDisplayVo, bookEntity);
+  }
+
+  /** 按文件内容接回已导入的书籍，保留书籍编号、章节与阅读记录。 */
+  async syncLocalPaths(directory: string): Promise<number> {
+    const imported = await this.bookRepository.find({ where: { isDel: NORMAL_USE } });
+    const root = await fs.promises.realpath(directory);
+    const entries = await fs.promises.readdir(root, { recursive: true });
+    const updates = new Map<number, string>();
+    for (const entry of entries.sort()) {
+      if (!['.epub', '.txt', '.pdf'].includes(path.extname(entry).toLowerCase())) continue;
+      const file = await fs.promises.realpath(path.join(root, entry));
+      const relative = path.relative(root, file);
+      if (relative.startsWith(`..${path.sep}`) || relative === '..' || path.isAbsolute(relative))
+        continue;
+      if (!(await fs.promises.stat(file)).isFile()) continue;
+      const hash = await this.bookParserService.calculateFileHash(file);
+      for (const book of imported) {
+        if (book.bookHashId === hash && !updates.has(book.id)) updates.set(book.id, file);
+      }
+    }
+    const changed = imported.filter(
+      (book) => updates.has(book.id) && book.localPath !== updates.get(book.id),
+    );
+    await this.bookRepository.manager.transaction(async (manager) => {
+      for (const book of changed) {
+        await manager.update(BookEntity, book.id, { localPath: updates.get(book.id) });
+      }
+    });
+    return changed.length;
   }
 
   /**

@@ -29,7 +29,10 @@ const props = withDefaults(
       );
     },
     beforeRemove: (uploadFile) => {
-      return ElMessageBox.confirm(`Cancel the transfer of ${uploadFile.name} ?`).then(
+      return ElMessageBox.confirm(`Cancel the transfer of ${uploadFile.name} ?`, {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+      }).then(
         () => true,
         () => false,
       );

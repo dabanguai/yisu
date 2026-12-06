@@ -1,19 +1,25 @@
 import type {
+  ChatInspiration,
   GenerateInspiration,
   InspirationQuery,
+  ResourceDownload,
   ResourceKey,
   ResourceSearch,
   SaveInspiration,
+  SaveInspirationReply,
   WebResourceAction,
+  ZLibraryOpen,
 } from '../../../interface/Library';
 import { IpcHandle } from '@doubleshot/nest-electron';
 import { Controller } from '@nestjs/common';
 import { IPC_CHANNELS } from '../../electron/ipc.constants';
 import { validateReaderLocator } from '../book/dto/reader';
 import { InspirationAiService } from './services/inspiration-ai.service';
+import { InspirationConversationService } from './services/inspiration-conversation.service';
 import { InspirationService } from './services/inspiration.service';
 import { ResourceService } from './services/resource.service';
 import { WebResourceService } from './services/web-resource.service';
+import { ZLibraryService } from './services/zlibrary.service';
 
 function positiveId(value: unknown): asserts value is number {
   if (!Number.isSafeInteger(value) || (value as number) < 1) throw new Error('编号必须为正整数');
@@ -43,12 +49,42 @@ export class LibraryController {
     private readonly inspirations: InspirationService,
     private readonly ai: InspirationAiService,
     private readonly webResources: WebResourceService,
+    private readonly zlibrary: ZLibraryService,
+    private readonly conversations: InspirationConversationService,
   ) {}
+
+  @IpcHandle(IPC_CHANNELS.library.OPEN_ZLIBRARY)
+  openZLibrary(input: ZLibraryOpen) {
+    if (!input) throw new Error('请输入书名或图书链接');
+    const keyword = text(input.keyword, 100);
+    if (
+      input.pendingBookId !== undefined &&
+      (typeof input.pendingBookId !== 'string' || !/^\d{1,32}$/.test(input.pendingBookId))
+    ) {
+      throw new Error('待收集书目编号无效');
+    }
+    let url: string | undefined;
+    if (input.url) {
+      const target = new URL(text(input.url, 4096, true));
+      if (
+        target.protocol !== 'https:' ||
+        target.hostname !== 'z-library.biz' ||
+        target.port ||
+        target.username ||
+        target.password ||
+        !target.pathname.startsWith('/book/')
+      ) {
+        throw new Error('请填写 z-library.biz 的 HTTPS 图书详情链接');
+      }
+      url = target.href;
+    }
+    return this.zlibrary.open({ keyword, url, pendingBookId: input.pendingBookId });
+  }
 
   @IpcHandle(IPC_CHANNELS.library.START_WEB_RESOURCE_SEARCH)
   startWebResourceSearch(keywords: string[]) {
-    if (!Array.isArray(keywords) || !keywords.length || keywords.length > 10)
-      throw new Error('每次请输入 1～10 本书');
+    if (!Array.isArray(keywords) || !keywords.length || keywords.length > 250)
+      throw new Error('每次请输入 1～250 本书');
     return this.webResources.start(keywords.map((keyword) => text(keyword, 100, true)));
   }
 
@@ -74,13 +110,29 @@ export class LibraryController {
   }
 
   @IpcHandle(IPC_CHANNELS.library.CHOOSE_BOOK_STORAGE)
-  chooseBookStorage() {
-    return this.resources.chooseBookStorage();
+  chooseBookStorage(previousDirectory?: string) {
+    return this.resources.chooseBookStorage(
+      previousDirectory === undefined ? undefined : text(previousDirectory, 4096, true),
+    );
+  }
+
+  @IpcHandle(IPC_CHANNELS.library.SET_DEFAULT_BOOK_STORAGE)
+  setDefaultBookStorage(directory: string) {
+    return this.resources.setDefaultBookStorage(text(directory, 4096, true));
   }
 
   @IpcHandle(IPC_CHANNELS.library.RESET_BOOK_STORAGE)
   resetBookStorage() {
     return this.resources.resetBookStorage();
+  }
+
+  @IpcHandle(IPC_CHANNELS.library.ARRANGE_BOOK_STORAGE)
+  arrangeBookStorage(directories: string[]) {
+    if (!Array.isArray(directories) || !directories.length)
+      throw new Error('至少保留一个书籍保存路径');
+    const values = directories.map((directory) => text(directory, 4096, true));
+    if (new Set(values).size !== values.length) throw new Error('书籍保存路径不能重复');
+    return this.resources.arrangeBookStorage(values);
   }
 
   @IpcHandle(IPC_CHANNELS.library.SEARCH_RESOURCES)
@@ -92,8 +144,15 @@ export class LibraryController {
   }
 
   @IpcHandle(IPC_CHANNELS.library.DOWNLOAD_RESOURCE)
-  download(input: ResourceKey) {
-    return this.resources.download(resourceKey(input));
+  download(input: ResourceDownload) {
+    resourceKey(input);
+    if (
+      input.pendingBookId !== undefined &&
+      (typeof input.pendingBookId !== 'string' || !/^\d{1,32}$/.test(input.pendingBookId))
+    ) {
+      throw new Error('待收集书目编号无效');
+    }
+    return this.resources.download(input);
   }
 
   @IpcHandle(IPC_CHANNELS.library.REVEAL_RESOURCE)
@@ -162,6 +221,40 @@ export class LibraryController {
     return this.inspirations.remove(id);
   }
 
+  @IpcHandle(IPC_CHANNELS.library.LIST_INSPIRATION_CONVERSATIONS)
+  listConversations(page: number) {
+    positiveId(page);
+    return this.conversations.list(page);
+  }
+
+  @IpcHandle(IPC_CHANNELS.library.GET_INSPIRATION_CONVERSATION)
+  getConversation(id: number) {
+    positiveId(id);
+    return this.conversations.get(id);
+  }
+
+  @IpcHandle(IPC_CHANNELS.library.CHAT_INSPIRATION)
+  chat(input: ChatInspiration) {
+    if (!input || !Array.isArray(input.entryIds) || input.entryIds.length > 30)
+      throw new Error('每轮最多选择 30 条素材');
+    if (input.conversationId !== undefined) positiveId(input.conversationId);
+    input.entryIds.forEach(positiveId);
+    return this.conversations.chat({
+      ...input,
+      content: text(input.content, 10000, true),
+      entryIds: [...new Set(input.entryIds)],
+    });
+  }
+
+  @IpcHandle(IPC_CHANNELS.library.SAVE_INSPIRATION_REPLY)
+  saveReply(input: SaveInspirationReply) {
+    if (!input) throw new Error('请选择要保存的回复');
+    positiveId(input.conversationId);
+    if (!Number.isSafeInteger(input.messageIndex) || input.messageIndex < 0)
+      throw new Error('回复位置无效');
+    return this.conversations.saveReply({ ...input, title: text(input.title, 255, true) });
+  }
+
   @IpcHandle(IPC_CHANNELS.library.AI_STATUS)
   status() {
     return this.ai.status();
@@ -179,6 +272,6 @@ export class LibraryController {
       throw new Error('请选择生成类型和 1～30 条灵感');
     }
     input.entryIds.forEach(positiveId);
-    return this.ai.generate({ ...input, entryIds: [...new Set(input.entryIds)] });
+    return this.conversations.generate({ ...input, entryIds: [...new Set(input.entryIds)] });
   }
 }

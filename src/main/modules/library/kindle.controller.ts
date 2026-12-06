@@ -9,6 +9,12 @@ import { KindleService } from './services/kindle.service';
 export class KindleController {
   constructor(private readonly kindle: KindleService) {}
 
+  @IpcHandle(IPC_CHANNELS.kindle.HISTORY)
+  history(page: number) {
+    if (!Number.isSafeInteger(page) || page < 1) throw new Error('页码无效');
+    return this.kindle.history(page);
+  }
+
   @IpcHandle(IPC_CHANNELS.kindle.STATUS)
   status() {
     return this.kindle.status();

@@ -1,5 +1,23 @@
 CREATE DATABASE IF NOT EXISTS yi_su;
 use yi_su;
+CREATE TABLE IF NOT EXISTS kindle_transfer
+(
+    id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    sender VARCHAR(254) NOT NULL,
+    recipient VARCHAR(254) NOT NULL,
+    files LONGTEXT NOT NULL,
+    status VARCHAR(20) NOT NULL COMMENT 'submitted 邮件已提交；failed 失败；unconfirmed 未确认',
+    error TEXT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT 'Kindle 传输记录';
+CREATE TABLE IF NOT EXISTS pending_book
+(
+    id VARCHAR(32) NOT NULL PRIMARY KEY COMMENT '豆瓣图书编号',
+    title VARCHAR(255) NOT NULL,
+    author VARCHAR(500) NOT NULL,
+    cover VARCHAR(2048) NOT NULL,
+    rating DOUBLE DEFAULT NULL
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT '待收集书籍';
 SELECT DATABASE();
 CREATE TABLE users
 (
@@ -161,3 +179,14 @@ CREATE TABLE inspiration_entry
     UNIQUE KEY uq_inspiration_excerpt (book_id, chapter_id, excerpt_hash),
     KEY idx_inspiration_created (created_at, id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT '灵感小簿';
+
+CREATE TABLE IF NOT EXISTS inspiration_conversation
+(
+    id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(255) NOT NULL,
+    kind VARCHAR(20) NOT NULL,
+    messages LONGTEXT NOT NULL,
+    result LONGTEXT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT 'AI 灵感生成与交流记录';

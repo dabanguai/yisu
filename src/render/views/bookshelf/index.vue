@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import type { BookDisplayVo } from '../../../api/Vo/book';
 import type { CategoryNode, ShelfItem } from '../../../interface/Book';
+import type { PlacementMenuItem } from '../../components/BookPlacementMenuItem.vue';
 import { InfoFilled, MoreFilled } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import AddBook from '../../components/AddBook.vue';
 import BookCover from '../../components/BookCover.vue';
+import BookPlacementMenuItem from '../../components/BookPlacementMenuItem.vue';
 
 const route = useRoute();
 const books = ref<BookDisplayVo[]>([]);
@@ -15,14 +17,11 @@ const categories = ref<CategoryNode[]>([]);
 const selectedShelf = ref('all');
 const selectedCategory = ref<(string | number)[]>([]);
 const managerVisible = ref(false);
-const editingBook = ref<BookDisplayVo>();
-const placementVisible = ref(false);
+const openBookMenu = ref('');
 const deletingBook = ref<BookDisplayVo>();
 const deleteVisible = ref(false);
 const deleting = ref(false);
 const deleteNotes = ref(false);
-const placementShelf = ref(0);
-const placementCategory = ref<(string | number)[]>([]);
 const saving = ref(false);
 const busy = ref(false);
 const loadError = ref('');
@@ -100,23 +99,50 @@ async function removeItem(kind: 'shelf' | 'category', id: number) {
   }
 }
 
-function editPlacement(book: BookDisplayVo) {
-  editingBook.value = book;
-  placementShelf.value = book.shelfId || 0;
-  placementCategory.value = /^\d+(?:\/\d+)*$/.test(book.category || '')
-    ? book.category.split('/').map(Number)
-    : [];
-  placementVisible.value = true;
+function categoryMenu(nodes: CategoryNode[], current: string, parent = ''): PlacementMenuItem[] {
+  return nodes.map((node) => {
+    const path = parent ? `${parent}/${node.value}` : node.value;
+    return {
+      label: node.label,
+      command: `category:${path}`,
+      selected: current === path,
+      children: node.children?.length ? categoryMenu(node.children, current, path) : undefined,
+    };
+  });
 }
 
-function bookCommand(command: string, book: BookDisplayVo) {
-  if (command === 'edit-placement') {
-    editPlacement(book);
-  } else if (command === 'delete') {
-    deletingBook.value = book;
-    deleteNotes.value = false;
-    deleteVisible.value = true;
-  }
+function placementMenu(book: BookDisplayVo): PlacementMenuItem {
+  return {
+    label: '编辑归属',
+    children: [
+      {
+        label: '书架',
+        children: [{ id: 0, name: '未分配书架' }, ...shelves.value].map((shelf) => ({
+          label: shelf.name,
+          command: `shelf:${shelf.id}`,
+          selected: (book.shelfId || 0) === shelf.id,
+        })),
+      },
+      {
+        label: '分类',
+        children: [
+          {
+            label: '未分类',
+            command: 'category:',
+            selected: !book.category || book.category === '其他',
+          },
+          ...categoryMenu(categories.value, book.category),
+        ],
+      },
+    ],
+  };
+}
+
+function confirmDelete(book: BookDisplayVo) {
+  openBookMenu.value = '';
+  deletingBook.value = book;
+  deleteNotes.value = false;
+  deleteVisible.value = true;
 }
 
 async function removeBook() {
@@ -136,15 +162,16 @@ async function removeBook() {
   }
 }
 
-async function savePlacement() {
+async function savePlacement(command: string, book: BookDisplayVo) {
   saving.value = true;
+  const [kind, value] = command.split(':');
   try {
     await window.electron.book.placeBook({
-      bookId: Number(editingBook.value!.id),
-      shelfId: placementShelf.value,
-      category: placementCategory.value.join('/'),
+      bookId: Number(book.id),
+      shelfId: kind === 'shelf' ? Number(value) : book.shelfId || 0,
+      category: kind === 'category' ? value : book.category,
     });
-    placementVisible.value = false;
+    openBookMenu.value = '';
     await load();
   } catch (cause) {
     ElMessage.error(cause instanceof Error ? cause.message : '保存失败');
@@ -212,24 +239,42 @@ onMounted(load);
     </p>
     <div v-else-if="filteredBooks.length" class="book-grid">
       <article v-for="book in filteredBooks" :key="book.id" class="shelf-book">
-        <el-dropdown class="book-more" trigger="click" @command="bookCommand($event, book)">
-          <button
-            type="button"
-            class="book-more-trigger"
-            :aria-label="`${book.title}的更多操作`"
-            title="更多操作"
-          >
-            <el-icon aria-hidden="true"><MoreFilled /></el-icon>
-          </button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item command="edit-placement">编辑归属</el-dropdown-item>
-              <el-dropdown-item command="delete" divided class="delete-book-action">
-                删除书籍
-              </el-dropdown-item>
-            </el-dropdown-menu>
+        <el-popover
+          :visible="openBookMenu === book.id"
+          trigger="click"
+          placement="bottom-end"
+          :width="160"
+          :persistent="false"
+          :popper-style="{ padding: '5px' }"
+          @update:visible="openBookMenu = $event ? book.id : ''"
+        >
+          <template #reference>
+            <button
+              type="button"
+              class="book-more book-more-trigger"
+              :aria-label="`${book.title}的更多操作`"
+              title="更多操作"
+            >
+              <el-icon aria-hidden="true"><MoreFilled /></el-icon>
+            </button>
           </template>
-        </el-dropdown>
+          <div role="menu" :aria-label="`${book.title}的更多操作`">
+            <BookPlacementMenuItem
+              :item="placementMenu(book)"
+              :disabled="saving"
+              @select="savePlacement($event, book)"
+            />
+            <button
+              type="button"
+              role="menuitem"
+              class="delete-book-action"
+              :disabled="saving"
+              @click="confirmDelete(book)"
+            >
+              删除书籍
+            </button>
+          </div>
+        </el-popover>
         <router-link
           class="book-open"
           :to="{ name: 'ReaderView', params: { bookId: book.id } }"
@@ -332,40 +377,6 @@ onMounted(load);
         <span>删除前请移出书架内的书籍，或移除分类下的书籍归属与子分类。</span>
       </p>
     </el-dialog>
-    <el-dialog
-      v-model="placementVisible"
-      title="编辑书籍归属"
-      width="min(460px, 90vw)"
-      :close-on-click-modal="!saving"
-      :close-on-press-escape="!saving"
-      :show-close="!saving"
-    >
-      <p>{{ editingBook?.title }}</p>
-      <el-form label-width="56px" :disabled="saving">
-        <el-form-item label="书架">
-          <el-select v-model="placementShelf">
-            <el-option label="未分配" :value="0" /><el-option
-              v-for="shelf in shelves"
-              :key="shelf.id"
-              :label="shelf.name"
-              :value="shelf.id"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="分类">
-          <el-cascader
-            v-model="placementCategory"
-            :options="categories"
-            clearable
-            placeholder="未分类"
-          />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button :disabled="saving" @click="placementVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="savePlacement">保存</el-button>
-      </template>
-    </el-dialog>
   </section>
 </template>
 
@@ -422,7 +433,7 @@ h1 {
 .book-more {
   position: absolute;
   top: -4px;
-  right: 4px;
+  left: calc(18px + var(--book-width, 132px) - 8px);
 }
 .book-more-trigger {
   display: inline-flex;
@@ -511,7 +522,26 @@ h1 {
   white-space: normal;
 }
 .delete-book-action {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 9px 14px;
+  border: 0;
+  border-top: 1px solid var(--app-border);
+  background: transparent;
   color: var(--app-danger);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.delete-book-action:hover,
+.delete-book-action:focus-visible {
+  background: var(--app-tint);
+}
+.delete-book-action:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 .catalog-panels {
   display: grid;

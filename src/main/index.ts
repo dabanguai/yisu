@@ -7,7 +7,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { ElectronIpcTransport } from '@doubleshot/nest-electron';
 import { NestFactory } from '@nestjs/core';
-import { app, BrowserWindow, dialog, protocol } from 'electron';
+import { app, BrowserWindow, dialog } from 'electron';
+import { registerBookImages } from './electron/book-images';
 import { loadMainWindow } from './electron/window.config';
 import { AppModule } from './modules/app/app.module';
 
@@ -76,23 +77,7 @@ async function electronAppInit() {
     }
   }
   await app.whenReady();
-  protocol.registerFileProtocol('local', (request, callback) => {
-    try {
-      const url = request.url.replace('local://', '');
-      const appPath = app.getAppPath();
-      const publicPath = path.join(appPath, 'public');
-
-      const resolvedPath = path.resolve(publicPath, url);
-      if (!resolvedPath.startsWith(publicPath)) {
-        callback({ error: 403 });
-        return;
-      }
-
-      callback({ path: resolvedPath });
-    } catch (error) {
-      callback({ error: error.message });
-    }
-  });
+  registerBookImages();
 }
 
 /**

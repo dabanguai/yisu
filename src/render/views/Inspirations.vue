@@ -9,8 +9,16 @@ import type {
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import InspirationChat from '../components/InspirationChat.vue';
+import InspirationPreview from '../components/InspirationPreview.vue';
 
 const router = useRouter();
+const chatVisible = ref(false);
+const chatId = ref<number>();
+function openChat(id?: number) {
+  chatId.value = id;
+  chatVisible.value = true;
+}
 const items = ref<InspirationEntry[]>([]);
 const total = ref(0);
 const page = ref(1);
@@ -209,6 +217,8 @@ async function remove(entry: InspirationEntry) {
   try {
     await ElMessageBox.confirm('删除后无法恢复，确定删除这条内容？', '删除灵感', {
       type: 'warning',
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
     });
   } catch {
     return;
@@ -371,7 +381,7 @@ onMounted(async () => {
             <span v-if="entry.author"> · {{ entry.author }}</span>
             <span v-if="entry.chapterTitle"> · {{ entry.chapterTitle }}</span>
           </p>
-          <p class="entry-content">{{ entry.content }}</p>
+          <InspirationPreview :content="entry.content" :title="entry.title || '灵感详情'" />
           <p v-if="entry.note" class="entry-note">{{ entry.note }}</p>
           <div v-if="entry.sourceEntryIds?.length" class="source-links">
             <span class="muted">来源灵感：</span>
@@ -431,10 +441,14 @@ onMounted(async () => {
           >
             生成推荐
           </el-button>
+          <el-button :disabled="generating" @click="openChat()">交流池</el-button>
           <el-button :disabled="generating || !selected.length" @click="selected = []">
             清空选择
           </el-button>
         </div>
+        <el-button v-if="result?.conversationId" text @click="openChat(result.conversationId)">
+          继续交流这次推荐
+        </el-button>
         <p v-if="generationError" role="alert" class="error-text">{{ generationError }}</p>
         <article v-for="(item, index) in result?.items || []" :key="index" class="entry-card">
           <el-tag size="small" type="info">AI 推荐</el-tag>
@@ -465,6 +479,11 @@ onMounted(async () => {
         </article>
       </section>
     </div>
+    <InspirationChat
+      v-model="chatVisible"
+      :conversation-id="chatId"
+      :initial-entry-ids="selected.map((entry) => entry.id)"
+    />
     <el-dialog
       v-model="dialogVisible"
       :title="form.kind === 'excerpt' ? '编辑摘录备注' : '记录灵感'"

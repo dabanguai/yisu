@@ -2,14 +2,31 @@ import type { KindleStatus, SendKindle } from '../../../../interface/Kindle';
 import { Buffer } from 'node:buffer';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
 import { createTransport } from 'nodemailer';
+import { Repository } from 'typeorm';
 import { KINDLE_MAX_BYTES, KINDLE_MAX_FILES } from '../../../../interface/Kindle';
+import { KindleTransferEntity } from '../entities/kindle-transfer.entity';
 
 @Injectable()
 export class KindleService {
   private sending = false;
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    @InjectRepository(KindleTransferEntity)
+    private readonly transfers: Repository<KindleTransferEntity>,
+  ) {}
+
+  async history(page: number) {
+    const [items, total] = await this.transfers.findAndCount({
+      order: { id: 'DESC' },
+      skip: (page - 1) * 20,
+
+      take: 20,
+    });
+    return { items, total };
+  }
 
   status(): KindleStatus {
     const smtp = this.smtpSettings();
@@ -45,7 +62,22 @@ export class KindleService {
     if (!status.configured) throw new Error(status.configurationError);
     if (this.sending) throw new Error('邮件正在发送，请等待本次发送完成');
     this.sending = true;
+    let record: KindleTransferEntity;
+    let smtpStarted = false;
+    let submitted = false;
     try {
+      // 先记录待确认状态；进程退出或 SMTP 超时都不能视作确定未发送。
+      record = await this.transfers.save(
+        this.transfers.create({
+          sender: status.sender,
+
+          recipient: input.email,
+          files: input.files.map((file) => ({ name: file.name, size: file.data.byteLength })),
+          status: 'unconfirmed',
+
+          error: '',
+        }),
+      );
       const smtp = this.smtpSettings();
       const message = await createTransport({
         streamTransport: true,
@@ -74,19 +106,35 @@ export class KindleService {
         auth: { user: smtp.user, pass: smtp.pass },
       });
       try {
+        smtpStarted = true;
         const result = await transport.sendMail({
           envelope: { from: smtp.user, to: [input.email] },
           raw,
         });
         if (!result.accepted?.length) throw new Error('邮件未被接收');
+        submitted = true;
       } catch (error) {
-        if (error.code === 'EAUTH') throw new Error('发件邮箱认证失败，请检查 SMTP 账号和授权码');
+        if (error.code === 'EAUTH') {
+          smtpStarted = false;
+          throw new Error('发件邮箱认证失败，请检查 SMTP 账号和授权码');
+        }
         throw new Error(
           '邮件发送未确认，请先检查发件邮箱记录，确认未发送后再重试；同时检查网络、SMTP 配置和附件限制',
         );
       } finally {
         transport.close();
       }
+      await this.transfers.update(record.id, { status: 'submitted' });
+    } catch (error) {
+      if (submitted) throw new Error('邮件已提交，但传输记录更新失败，请勿重复发送');
+      if (record) {
+        await this.transfers.update(record.id, {
+          status: smtpStarted ? 'unconfirmed' : 'failed',
+
+          error: error.message,
+        });
+      }
+      throw error;
     } finally {
       this.sending = false;
     }

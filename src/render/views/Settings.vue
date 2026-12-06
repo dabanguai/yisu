@@ -1,22 +1,20 @@
 <script setup lang="ts">
 import type { BookStorageSettings } from '../../interface/Library';
-import { computed, onMounted, ref } from 'vue';
+import { Close, FolderOpened, Rank } from '@element-plus/icons-vue';
+import { onMounted, ref } from 'vue';
 import {
   appearance,
-  appearanceError,
   backgrounds,
   defaultAppearance,
   activeBackground as selectedBackground,
 } from '../config/appearance';
 
 const bookStorage = ref<BookStorageSettings>();
-const isDefaultBookStorage = computed(
-  () =>
-    Boolean(bookStorage.value) &&
-    bookStorage.value!.directory === bookStorage.value!.defaultDirectory,
-);
 const storageBusy = ref(false);
 const storageError = ref('');
+const storageNotice = ref('');
+const storageVisible = ref(false);
+const draggedDirectory = ref<number | null>(null);
 
 async function loadBookStorage() {
   storageBusy.value = true;
@@ -30,19 +28,47 @@ async function loadBookStorage() {
   }
 }
 
-async function changeBookStorage(reset = false) {
+async function changeBookStorage(previousDirectory?: string) {
   storageBusy.value = true;
   storageError.value = '';
+  storageNotice.value = '';
   try {
-    const result = reset
-      ? await window.electron.library.resetBookStorage()
-      : await window.electron.library.chooseBookStorage();
-    if (result) bookStorage.value = result;
+    const result = await window.electron.library.chooseBookStorage(previousDirectory);
+    if (result) {
+      bookStorage.value = result;
+      storageNotice.value = `路径已保存，同步 ${result.syncedBooks || 0} 本已导入书籍的路径`;
+    }
   } catch (cause) {
     storageError.value = cause instanceof Error ? cause.message : '无法保存书籍路径';
   } finally {
     storageBusy.value = false;
   }
+}
+
+async function arrangeStorage(directories: string[]) {
+  storageBusy.value = true;
+  storageError.value = '';
+  storageNotice.value = '';
+  try {
+    bookStorage.value = await window.electron.library.arrangeBookStorage(directories);
+    storageNotice.value = '路径列表已保存，首条为默认下载路径';
+  } catch (cause) {
+    storageError.value = cause instanceof Error ? cause.message : '无法保存路径顺序';
+  } finally {
+    storageBusy.value = false;
+  }
+}
+
+function moveStorage(from: number, to: number) {
+  const directories = [...bookStorage.value!.directories];
+  if (storageBusy.value || to < 0 || to >= directories.length || from === to) return;
+  directories.splice(to, 0, directories.splice(from, 1)[0]);
+  return arrangeStorage(directories);
+}
+
+function dropStorage(index: number) {
+  if (draggedDirectory.value !== null) void moveStorage(draggedDirectory.value, index);
+  draggedDirectory.value = null;
 }
 
 onMounted(loadBookStorage);
@@ -62,24 +88,91 @@ function resetAppearance() {
     <section class="appearance-section book-storage-section" aria-labelledby="book-storage-heading">
       <div class="appearance-section-heading">
         <h2 id="book-storage-heading">书籍本地保存路径</h2>
-        <span v-if="isDefaultBookStorage">默认目录</span>
+        <el-button :disabled="storageBusy" @click="storageVisible = true">管理保存路径</el-button>
       </div>
-      <div class="book-storage-controls" :aria-busy="storageBusy">
-        <input
-          aria-label="书籍本地保存路径"
-          :value="bookStorage?.directory || ''"
-          :title="bookStorage?.directory"
-          readonly
-          :placeholder="storageBusy ? '正在读取保存路径…' : '请选择保存目录'"
-        />
-        <el-button :disabled="storageBusy" @click="changeBookStorage()">选择文件夹</el-button>
-        <el-button :disabled="storageBusy" @click="changeBookStorage(true)">恢复默认目录</el-button>
-      </div>
-      <p class="book-storage-note">
-        用于“找书”下载的书籍。更改后仅影响新下载；已有书籍与本地导入文件保留原位置。
+      <p class="storage-summary" :title="bookStorage?.directory">
+        <span>默认路径</span><strong>{{ bookStorage?.directory || '正在读取…' }}</strong>
+        <span v-if="bookStorage">共 {{ bookStorage.directories.length }} 个</span>
       </p>
-      <p v-if="storageError" class="book-storage-error" role="alert">{{ storageError }}</p>
+      <p v-if="storageError && !storageVisible" class="book-storage-error" role="alert">
+        {{ storageError }}
+      </p>
     </section>
+    <el-dialog
+      v-model="storageVisible"
+      title="管理书籍保存路径"
+      width="min(760px, 94vw)"
+      :close-on-click-modal="!storageBusy"
+      :close-on-press-escape="!storageBusy"
+      :show-close="!storageBusy"
+    >
+      <p class="storage-guide">拖动调整顺序，首条即为默认下载路径。</p>
+      <div class="storage-list" :aria-busy="storageBusy" role="list" aria-label="书籍保存路径顺序">
+        <div
+          v-for="(directory, index) in bookStorage?.directories"
+          :key="directory"
+          class="storage-row"
+          role="listitem"
+          :data-directory="directory"
+          :class="{ 'is-dragging': draggedDirectory === index }"
+          @dragover.prevent
+          @drop.prevent="dropStorage(index)"
+        >
+          <button
+            type="button"
+            class="storage-handle"
+            :draggable="!storageBusy"
+            :disabled="storageBusy"
+            :aria-label="`调整第${index + 1}条路径顺序，使用上下方向键移动`"
+            title="拖动排序，也可使用上下方向键"
+            @dragstart="draggedDirectory = index"
+            @dragend="draggedDirectory = null"
+            @keydown.up.prevent="moveStorage(index, index - 1)"
+            @keydown.down.prevent="moveStorage(index, index + 1)"
+          >
+            <el-icon aria-hidden="true"><Rank /></el-icon>
+          </button>
+          <span class="storage-order">{{ index + 1 }}</span>
+          <button
+            type="button"
+            class="storage-path"
+            :disabled="storageBusy"
+            :title="directory"
+            @click="changeBookStorage(directory)"
+          >
+            <el-icon aria-hidden="true"><FolderOpened /></el-icon><span>{{ directory }}</span>
+          </button>
+          <span v-if="index === 0" class="storage-default">默认</span>
+          <button
+            type="button"
+            class="storage-remove"
+            :disabled="storageBusy || bookStorage!.directories.length === 1"
+            :aria-label="`移除路径 ${directory}`"
+            title="移除路径"
+            @click="arrangeStorage(bookStorage!.directories.filter((item) => item !== directory))"
+          >
+            <el-icon aria-hidden="true"><Close /></el-icon>
+          </button>
+        </div>
+        <button
+          type="button"
+          class="storage-new"
+          :disabled="storageBusy"
+          @click="changeBookStorage()"
+        >
+          <el-icon aria-hidden="true"><FolderOpened /></el-icon><span>选择文件夹…</span>
+        </button>
+      </div>
+      <p v-if="storageNotice" class="book-storage-note" role="status">{{ storageNotice }}</p>
+      <p class="book-storage-note">
+        更改路径时，会尝试同步更改已导入书籍的路径。未匹配的书籍保留原路径。
+      </p>
+      <p class="book-storage-warning">修改路径可能导致已导入的书籍打开失败</p>
+      <p v-if="storageError" class="book-storage-error" role="alert">{{ storageError }}</p>
+      <template #footer>
+        <el-button :disabled="storageBusy" @click="storageVisible = false"> 完成 </el-button>
+      </template>
+    </el-dialog>
 
     <section class="appearance-section" aria-labelledby="background-heading">
       <div class="appearance-section-heading">
@@ -167,8 +260,6 @@ function resetAppearance() {
         </div>
       </div>
     </section>
-    <p v-if="appearanceError" class="appearance-save-error" role="alert">{{ appearanceError }}</p>
-    <p v-else class="appearance-save-note" role="status">设置即时生效，并保存在本机。</p>
   </div>
 </template>
 
@@ -216,31 +307,126 @@ function resetAppearance() {
   font-size: 12px;
   color: var(--app-muted);
 }
-.book-storage-controls {
+.storage-summary {
   display: flex;
-  align-items: center;
   gap: 12px;
+  align-items: center;
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 13px;
 }
-.book-storage-controls input {
+.storage-summary > span {
+  flex-shrink: 0;
+}
+.storage-summary strong {
   flex: 1;
   min-width: 0;
-  box-sizing: border-box;
-  height: 38px;
-  padding: 0 12px;
-  border: 1px solid var(--app-control-border);
-  border-radius: 6px;
-  background: var(--app-input);
-  color: var(--app-text);
-  font: inherit;
-  font-size: 13px;
+  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
 }
-.book-storage-controls input:focus-visible {
+.storage-guide {
+  margin: 0 0 16px;
+  color: var(--app-muted);
+  line-height: 1.7;
+}
+.storage-list {
+  max-height: min(52vh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.storage-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  border-bottom: 1px solid var(--app-border);
+}
+.storage-row.is-dragging {
+  opacity: 0.45;
+}
+.storage-order {
+  width: 20px;
+  flex-shrink: 0;
+  color: var(--app-subtle);
+  font-size: 12px;
+  text-align: center;
+}
+.storage-handle,
+.storage-remove,
+.storage-path,
+.storage-new {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.storage-handle,
+.storage-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 36px;
+  color: var(--app-subtle);
+}
+.storage-handle {
+  cursor: grab;
+}
+.storage-path {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 12px 0;
+  text-align: left;
+}
+.storage-path span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.storage-path .el-icon {
+  flex-shrink: 0;
+  color: var(--app-accent);
+}
+.storage-default {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--app-tint);
+  color: var(--app-accent);
+  font-size: 12px;
+}
+.storage-new {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 16px 12px;
+  color: var(--app-accent);
+  text-align: left;
+}
+.storage-path:hover,
+.storage-new:hover,
+.storage-remove:hover {
+  color: var(--app-accent);
+}
+.storage-list button:focus-visible {
   outline: 2px solid var(--app-accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
-.book-storage-controls .el-button + .el-button {
-  margin-left: 0;
+.storage-list button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.book-storage-warning {
+  color: var(--app-danger);
+  font-size: 13px;
 }
 .book-storage-note {
   margin: 14px 0 0;
@@ -469,12 +655,6 @@ function resetAppearance() {
   }
 }
 @media (max-width: 700px) {
-  .book-storage-controls {
-    flex-wrap: wrap;
-  }
-  .book-storage-controls input {
-    flex-basis: 100%;
-  }
   .background-options {
     grid-template-columns: 1fr;
   }

@@ -14,7 +14,13 @@ watch(
 <template>
   <div class="book-cover-frame" aria-hidden="true">
     <div class="book-cover-face">
-      <img v-if="src && !failed" :src="src" alt="" @error="failed = true" />
+      <img
+        v-if="src && !failed"
+        :src="src"
+        alt=""
+        referrerpolicy="no-referrer"
+        @error="failed = true"
+      />
       <div v-else class="book-cover-placeholder">
         <span class="cover-rule" />
         <span class="cover-title">{{ title }}</span>

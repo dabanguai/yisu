@@ -1,18 +1,23 @@
 import type {
   BookResource,
   BookStorageSettings,
+  ResourceDownload,
   ResourceKey,
   ResourcePage,
   ResourceSearch,
 } from '../../../../interface/Library';
 import { createHash, randomUUID } from 'node:crypto';
+import { constants as fsConstants } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
 import { app, dialog, shell } from 'electron';
 import * as JSZip from 'jszip';
+import { Repository } from 'typeorm';
 import { BookService } from '../../book/services/book.service';
+import { PendingBookEntity } from '../entities/pending-book.entity';
 import { fetchResource, resourceJson } from './resource-http';
 
 const WIKI = 'zh.wikisource.org';
@@ -28,17 +33,22 @@ export class ResourceService {
   constructor(
     private readonly config: ConfigService,
     private readonly books: BookService,
+    @InjectRepository(PendingBookEntity)
+    private readonly pendingBooks: Repository<PendingBookEntity>,
   ) {}
 
   async getBookStorage(): Promise<BookStorageSettings> {
-    return { directory: await this.directory(), defaultDirectory: this.defaultDirectory() };
+    return this.readStorageSettings();
   }
 
   /** 路径由系统目录选择器提供，主进程确认可写后保存。 */
-  async chooseBookStorage(): Promise<BookStorageSettings | null> {
+  async chooseBookStorage(previousDirectory?: string): Promise<BookStorageSettings | null> {
+    const settings = await this.getBookStorage();
+    if (previousDirectory !== undefined && !settings.directories.includes(previousDirectory))
+      throw new Error('保存目录已变更，请刷新设置后重试');
     const result = await dialog.showOpenDialog({
       title: '选择书籍保存目录',
-      defaultPath: await this.directory(),
+      defaultPath: previousDirectory || settings.directory,
       properties: ['openDirectory', 'createDirectory'],
     });
     if (result.canceled || !result.filePaths.length) return null;
@@ -46,21 +56,70 @@ export class ResourceService {
     const probe = path.join(directory, `.yisu-write-${randomUUID()}.tmp`);
     await fs.writeFile(probe, '', { flag: 'wx' });
     await fs.rm(probe);
+    const syncedBooks = await this.books.syncLocalPaths(directory);
+    settings.directories = [
+      ...new Set(
+        previousDirectory
+          ? settings.directories.map((item) => (item === previousDirectory ? directory : item))
+          : [...settings.directories, directory],
+      ),
+    ];
+    if (settings.directory === previousDirectory) settings.directory = directory;
+    settings.directories = [
+      settings.directory,
+      ...settings.directories.filter((item) => item !== settings.directory),
+    ];
+    await this.saveStorageSettings(settings);
+    return { ...settings, syncedBooks };
+  }
+
+  async setDefaultBookStorage(directory: string): Promise<BookStorageSettings> {
+    const settings = await this.getBookStorage();
+    if (!settings.directories.includes(directory)) throw new Error('请选择已添加的保存目录');
+    const syncedBooks = await this.books.syncLocalPaths(directory);
+    settings.directory = directory;
+    settings.directories = [
+      directory,
+      ...settings.directories.filter((item) => item !== directory),
+    ];
+    await this.saveStorageSettings(settings);
+    return { ...settings, syncedBooks };
+  }
+
+  async arrangeBookStorage(directories: string[]): Promise<BookStorageSettings> {
+    const settings = await this.getBookStorage();
+    if (directories.some((directory) => !settings.directories.includes(directory)))
+      throw new Error('保存目录已变更，请刷新设置后重试');
+    const directory = directories[0];
+    const syncedBooks =
+      directory === settings.directory ? 0 : await this.books.syncLocalPaths(directory);
+    const arranged = { ...settings, directory, directories };
+    await this.saveStorageSettings(arranged);
+    return { ...arranged, syncedBooks };
+  }
+
+  private async saveStorageSettings(settings: BookStorageSettings) {
     const settingsFile = this.storageSettingsFile();
     await fs.mkdir(path.dirname(settingsFile), { recursive: true });
     const temporary = `${settingsFile}.${randomUUID()}.tmp`;
     try {
-      await fs.writeFile(temporary, JSON.stringify({ directory }), 'utf8');
+      await fs.writeFile(
+        temporary,
+        JSON.stringify({ directory: settings.directory, directories: settings.directories }),
+        'utf8',
+      );
       await fs.rename(temporary, settingsFile);
     } finally {
       await fs.rm(temporary, { force: true });
     }
-    return this.getBookStorage();
   }
 
   async resetBookStorage(): Promise<BookStorageSettings> {
+    const directory = this.defaultDirectory();
+    await fs.mkdir(directory, { recursive: true });
+    const syncedBooks = await this.books.syncLocalPaths(directory);
     await fs.rm(this.storageSettingsFile(), { force: true });
-    return this.getBookStorage();
+    return { ...(await this.getBookStorage()), syncedBooks };
   }
 
   async search(query: ResourceSearch): Promise<ResourcePage> {
@@ -132,18 +191,61 @@ export class ResourceService {
     };
   }
 
-  download(key: ResourceKey) {
+  async download(key: ResourceDownload) {
     const name = this.fileName(key);
-    const pending = this.downloading.get(name);
-    if (pending) return pending;
-    const task = this.downloadFile(key).finally(() => this.downloading.delete(name));
-    this.downloading.set(name, task);
-    return task;
+    let task = this.downloading.get(name);
+    if (!task) {
+      task = this.downloadFile(key).finally(() => this.downloading.delete(name));
+      this.downloading.set(name, task);
+    }
+    const result = await task;
+    // 仅按本次检索携带的书目编号清理，文件必须已经落盘并通过 EPUB 校验。
+    if (key.pendingBookId) {
+      await this.pendingBooks.delete(key.pendingBookId);
+      return { ...result, pendingRemoved: true };
+    }
+    return result;
   }
 
   async reveal(key: ResourceKey) {
     const file = await this.existingFile(key);
     shell.showItemInFolder(file);
+  }
+
+  /** 浏览器完成下载后复用 EPUB 校验；仅精确匹配原书名及作者才清理待收集。 */
+  async acceptExternalEpub(temporary: string, originalName: string, pendingBookId?: string) {
+    if ((await fs.stat(temporary)).size > 100 * 1024 * 1024)
+      throw new Error('EPUB 文件超过 100 MB');
+    await this.validateEpub(temporary);
+    const directory = path.dirname(temporary);
+    const base =
+      [...path.basename(originalName, path.extname(originalName)).replace(/[<>:"/\\|?*]/g, '_')]
+        .filter((character) => character.charCodeAt(0) >= 32)
+        .join('')
+        .slice(0, 140) || 'book';
+    const fileName = `${base}-${randomUUID().slice(0, 8)}.epub`;
+    const destination = path.join(directory, fileName);
+    await fs.copyFile(temporary, destination, fsConstants.COPYFILE_EXCL);
+    let pendingRemoved = false;
+    if (pendingBookId) {
+      const pending = await this.pendingBooks.findOneBy({ id: pendingBookId });
+      if (pending) {
+        const metadata = await this.books.prepareBookFile(destination);
+        const canonical = (value: string) =>
+          value
+            .normalize('NFKC')
+            .replace(/[\p{P}\s]/gu, '')
+            .toLowerCase();
+        if (
+          canonical(metadata.title) === canonical(pending.title) &&
+          (!pending.author || canonical(metadata.author) === canonical(pending.author))
+        ) {
+          await this.pendingBooks.delete(pendingBookId);
+          pendingRemoved = true;
+        }
+      }
+    }
+    return { fileName, pendingRemoved };
   }
 
   async prepareImport(key: ResourceKey) {
@@ -227,15 +329,36 @@ export class ResourceService {
   }
 
   private async directory(): Promise<string> {
+    return (await this.getBookStorage()).directory;
+  }
+
+  private async readStorageSettings(): Promise<BookStorageSettings> {
+    const defaultDirectory = this.defaultDirectory();
     try {
       const saved = JSON.parse(await fs.readFile(this.storageSettingsFile(), 'utf8'));
       if (!saved || typeof saved.directory !== 'string' || !path.isAbsolute(saved.directory))
-        throw new Error('书籍保存路径配置无效，请在设置中恢复默认目录');
-      return saved.directory;
+        throw new Error('书籍保存路径配置无效');
+      const directories = saved.directories === undefined ? [saved.directory] : saved.directories;
+      if (
+        !Array.isArray(directories) ||
+        !directories.length ||
+        directories.some((item) => typeof item !== 'string' || !path.isAbsolute(item)) ||
+        !directories.includes(saved.directory)
+      ) {
+        throw new Error('书籍保存路径配置无效');
+      }
+      return {
+        directory: saved.directory,
+        directories: [
+          saved.directory,
+          ...new Set<string>(directories.filter((item) => item !== saved.directory)),
+        ],
+        defaultDirectory,
+      };
     } catch (error) {
-      if (error.code === 'ENOENT') return this.defaultDirectory();
-      if (error instanceof SyntaxError)
-        throw new Error('书籍保存路径配置损坏，请在设置中恢复默认目录');
+      if (error.code === 'ENOENT')
+        return { directory: defaultDirectory, directories: [defaultDirectory], defaultDirectory };
+      if (error instanceof SyntaxError) throw new Error('书籍保存路径配置损坏');
       throw error;
     }
   }
@@ -250,13 +373,20 @@ export class ResourceService {
   }
 
   private async existingFile(key: ResourceKey) {
-    const file = path.join(await this.directory(), this.fileName(key));
-    try {
-      await fs.access(file);
-    } catch {
-      throw new Error('文件尚未下载或已被移走，请重新下载');
+    const settings = await this.getBookStorage();
+    for (const directory of [
+      settings.directory,
+      ...settings.directories.filter((item) => item !== settings.directory),
+    ]) {
+      const file = path.join(directory, this.fileName(key));
+      try {
+        await fs.access(file);
+        return file;
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
     }
-    return file;
+    throw new Error('文件尚未下载或已被移走，请重新下载');
   }
 
   private wikiQuery(params: Record<string, string>) {

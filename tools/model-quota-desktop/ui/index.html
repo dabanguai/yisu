@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self' data:">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>模型额度</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header><div><div class="eyebrow">MODEL QUOTA</div><h1>模型额度</h1><p>查看各平台仍有额度的模型，优先使用即将到期的额度。</p></div><button id="add">＋ 添加平台</button></header>
+    <section class="toolbar" aria-label="平台选择">
+      <label>平台 <select id="platform"></select></label>
+      <button id="edit">平台设置</button><button id="login">登录百炼控制台</button>
+      <span class="spacer"></span><button class="primary" id="refresh">刷新额度</button>
+    </section>
+    <div id="message" role="status" aria-live="polite"></div>
+    <section class="summary" aria-label="额度概览">
+      <div><span>有额度模型</span><strong id="available">—</strong></div>
+      <div><span>7 天内到期</span><strong id="expiring">—</strong></div>
+      <div><span>本次返回模型</span><strong id="count">—</strong></div>
+      <div><span>最近查询</span><strong class="time" id="updated">尚未查询</strong></div>
+    </section>
+    <section class="filters" aria-label="额度筛选">
+      <input id="search" type="search" placeholder="搜索模型名称或类型" aria-label="搜索模型">
+      <select id="modelType" aria-label="模型类型"><option value="">全部模型类型</option></select>
+      <select id="filter" aria-label="额度状态"><option value="available">仅有额度</option><option value="all">全部返回记录</option><option value="expiring">7 天内到期</option><option value="unavailable">耗尽 / 到期 / 未知</option></select>
+      <select id="sort" aria-label="排序"><option value="expires">到期时间从近到远</option><option value="remaining">剩余额度从多到少</option><option value="model">模型名称</option></select>
+    </section>
+    <div class="table-wrap"><table><thead><tr><th>模型</th><th>剩余额度 / 总额度</th><th>到期日</th><th>额度状态</th><th>用完即停</th><th><span class="sr-only">操作</span></th></tr></thead><tbody id="rows"></tbody></table><div id="empty">点击“登录百炼控制台”完成授权，然后刷新额度。</div></div>
+    <footer>额度查询不调用推理模型。百炼未指定模型时仅返回有效免费额度；有额度不代表已获得模型调用权限。到期当天请以控制台为准。</footer>
+  </main>
+  <dialog id="settings"><form id="form">
+    <h2 id="dialogTitle">平台设置</h2>
+    <label>平台名称<input id="name" required maxlength="80" placeholder="例如：百炼个人账号"></label>
+    <label>接入方式<select id="type"><option value="bailian">阿里云百炼 · 官方 CLI</option><option value="http">自定义平台 · 额度 JSON 接口</option></select></label>
+    <div id="bailianFields">
+      <p class="help">内置百炼官方 CLI，保存平台后点击登录完成浏览器授权。也可选择已有 CLI。</p>
+      <label>CLI 路径（留空自动查找）<div class="input-row"><input id="cliPath" placeholder="bl.exe 或 npm 安装的 bl.cmd"><button id="pick" type="button">选择文件</button></div></label>
+      <label>CLI Profile（留空使用当前配置）<input id="profile" placeholder="default"></label>
+      <label>地域<select id="region"><option value="cn-beijing">华北 2（北京）</option><option value="ap-southeast-1">新加坡</option></select></label>
+      <p class="help">新人免费额度通常仅在北京地域提供。不同 Profile 可分别管理多个配置。</p>
+    </div>
+    <div id="httpFields" hidden>
+      <label>额度查询 URL<input id="url" type="url" placeholder="https://example.com/quota"></label>
+      <label>请求头 JSON<textarea id="headers" rows="3" placeholder='{"Authorization":"Bearer …"}' spellcheck="false"></textarea></label>
+      <p class="help">认证请求头保存在本机，使用系统加密。编辑时留空保留原值，填写 {} 清除。接口须返回统一 JSON 数组，格式见 README。</p>
+    </div>
+    <p id="formError" role="alert"></p>
+    <div class="dialog-actions"><button id="remove" class="danger" type="button">删除平台</button><span class="spacer"></span><button id="cancel" type="button">取消</button><button class="primary" type="submit">保存</button></div>
+  </form></dialog>
+  <script src="quota-state.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

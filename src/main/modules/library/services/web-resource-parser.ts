@@ -186,7 +186,7 @@ export function extractWebResource(page: WebResourcePage, keyword: string): WebR
       ),
     ],
     shares: [...shares.values()].slice(0, 8),
-    message: '网盘内容与文件格式需在打开后确认',
+    message: '',
   };
 }
 
